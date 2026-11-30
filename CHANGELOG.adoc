@@ -3,6 +3,7 @@
 == Unreleased
 
 * Compute CheckSum(10) from unsigned bytes, so non-ASCII data cannot make it negative. (https://github.com/artiofix/artio/pull/608[#608])
+* Encode BeginString and BodyLength in FollowerSessionReply (https://github.com/artiofix/artio/pull/614[#614])
 
 == 0.188.1 (2026-11-25)
 
