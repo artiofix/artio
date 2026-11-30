@@ -77,6 +77,7 @@ jobs:
             -**/generated-src/**
             -**/src/test/**:java/uncaught-number-format-exception
             -artio-codecs/src/main/java/uk/co/real_logic/artio/builder/**:java/confusing-method-signature
+            -artio-codecs/src/main/java/uk/co/real_logic/artio/dictionary/ir/**:java/internal-representation-exposure
           input: sarif-results/${{ matrix.language }}.sarif
           output: sarif-results/${{ matrix.language }}.sarif
 
