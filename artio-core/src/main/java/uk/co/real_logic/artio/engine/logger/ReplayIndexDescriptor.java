@@ -81,6 +81,11 @@ public final class ReplayIndexDescriptor
                 if (fileName.endsWith(suffix))
                 {
                     final int suffixIndex = fileName.length() - suffix.length();
+                    if (suffixIndex <= prefix.length())
+                    {
+                        continue;
+                    }
+
                     final String sessionIdString = fileName.substring(prefix.length(), suffixIndex);
                     try
                     {

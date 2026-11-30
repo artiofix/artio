@@ -455,6 +455,24 @@ public class ReplayIndexTest extends AbstractLogTest
 
     @Test
     @Timeout(20_000L)
+    public void shouldQueryStartPositionsIgnoreMalformedReplayIndexNames() throws IOException
+    {
+        final long position = indexExampleMessage(SESSION_ID, SEQUENCE_NUMBER, SEQUENCE_INDEX);
+
+        final String fileName = ReplayIndexDescriptor.FILE_NAME_PREFIX + STREAM_ID + "-header";
+        assertTrue(new File(DEFAULT_LOG_FILE_DIR, fileName).createNewFile());
+
+        final Long2LongHashMap startPositions = new Long2LongHashMap(NULL_VALUE);
+        query.queryStartPositions(startPositions);
+
+        captureRecordingId();
+
+        assertThat(startPositions, aMapWithSize(1));
+        assertEquals(position, startPositions.get(recordingId));
+    }
+
+    @Test
+    @Timeout(20_000L)
     public void shouldDeleteIndexSegmentsOnSequenceResetWhenNoSegmentsHaveBeenTouched()
     {
         int seqNo = 1;
