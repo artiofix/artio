@@ -16,13 +16,12 @@
 package uk.co.real_logic.artio.engine.logger;
 
 import org.agrona.ErrorHandler;
-import org.agrona.IoUtil;
 import org.agrona.collections.Long2ObjectHashMap;
 import org.junit.jupiter.api.AfterEach;
 
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import uk.co.real_logic.artio.dictionary.generation.Exceptions;
 
 import java.io.File;
@@ -31,7 +30,6 @@ import java.nio.file.Files;
 import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static uk.co.real_logic.artio.engine.EngineConfiguration.*;
@@ -56,10 +54,12 @@ public class TimeIndexTest
         .map(i -> i * GUARANTEED_FLUSH_IN_NS)
         .toArray();
     private final long[] positions = LongStream.range(1, 6).toArray();
-    private final TimeIndexReader reader = new TimeIndexReader(DEFAULT_LOG_FILE_DIR, DEFAULT_OUTBOUND_LIBRARY_STREAM);
     private final IndexQuery query = new IndexQuery();
-
     private TimeIndexWriter writer;
+    private TimeIndexReader reader;
+
+    @TempDir
+    File logFileDir;
 
     @AfterEach
     public void teardown()
@@ -71,14 +71,7 @@ public class TimeIndexTest
     @BeforeEach
     public void setup()
     {
-        final File logFileDir = new File(DEFAULT_LOG_FILE_DIR);
-        if (logFileDir.exists())
-        {
-            IoUtil.delete(logFileDir, false);
-        }
-        assertTrue(logFileDir.mkdirs());
-
-        newWriter();
+        newWriterAndReader();
 
         for (int i = 0; i < timestampsInNs.length; i++)
         {
@@ -88,13 +81,16 @@ public class TimeIndexTest
         }
     }
 
-    private void newWriter()
+    private void newWriterAndReader()
     {
         writer = new TimeIndexWriter(
-            DEFAULT_LOG_FILE_DIR,
+            logFileDir.getAbsolutePath(),
             DEFAULT_OUTBOUND_LIBRARY_STREAM,
             DEFAULT_TIME_INDEX_FLUSH_INTERVAL_IN_NS,
             errorHandler);
+        reader = new TimeIndexReader(
+            logFileDir.getAbsolutePath(),
+            DEFAULT_OUTBOUND_LIBRARY_STREAM);
     }
 
     @Test
@@ -107,7 +103,7 @@ public class TimeIndexTest
     public void shouldReloadTimestamps()
     {
         writer.close();
-        newWriter();
+        newWriterAndReader();
 
         writer.onRecord(REC_ID, positions[4] + 1, timestampsInNs[4] + GUARANTEED_FLUSH_IN_NS);
         writer.doWork();
@@ -166,8 +162,9 @@ public class TimeIndexTest
     private void copyIndexFileTo(final String fileName) throws IOException
     {
         Files.copy(
-            TimeIndexWriter.fileLocation(DEFAULT_LOG_FILE_DIR, DEFAULT_OUTBOUND_LIBRARY_STREAM, REC_ID).toPath(),
-            new File(DEFAULT_LOG_FILE_DIR, fileName).toPath());
+            TimeIndexWriter.fileLocation(
+                logFileDir.getAbsolutePath(), DEFAULT_OUTBOUND_LIBRARY_STREAM, REC_ID).toPath(),
+            new File(logFileDir.getAbsolutePath(), fileName).toPath());
     }
 
     private void shouldReadWrittenTimestamps(final long startPosition, final long endPosition)
