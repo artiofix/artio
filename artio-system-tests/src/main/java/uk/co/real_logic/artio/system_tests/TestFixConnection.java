@@ -36,9 +36,6 @@ import static uk.co.real_logic.artio.LogTag.FIX_TEST;
 
 /**
  * A raw FIX connection for the benchmarks, such as {@code JustLogonClient}.
- * <p>
- * It is a copy of {@code FixConnection} in this module's test sources, without the JUnit assertions, since JUnit
- * isn't available outside the tests.
  */
 public final class TestFixConnection implements AutoCloseable
 {
