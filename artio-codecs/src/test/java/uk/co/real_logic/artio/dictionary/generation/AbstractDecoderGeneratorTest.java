@@ -425,6 +425,59 @@ public abstract class AbstractDecoderGeneratorTest
     }
 
     @Test
+    public void parsesMessagesWithSeparatorAtStartOfDataField() throws Exception
+    {
+        final Decoder decoder = decodeHeartbeat(SOH_AT_START_OF_DATA_FIELD_MESSAGE);
+
+        assertTrue(hasDataField(decoder));
+        assertArrayEquals(new byte[]{ '\001', 'b', 'c' }, getDataField(decoder));
+
+        assertValid(decoder);
+    }
+
+    @Test
+    public void parsesMessagesWithSeparatorAtStartOfDataFieldWhenAllowingEmptyTags() throws Exception
+    {
+        final Decoder decoder = decodeHeartbeatAllowingEmptyTags(SOH_AT_START_OF_DATA_FIELD_MESSAGE);
+
+        assertTrue(hasDataField(decoder));
+        assertArrayEquals(new byte[]{ '\001', 'b', 'c' }, getDataField(decoder));
+
+        assertValid(decoder);
+    }
+
+    @Test
+    public void shouldRejectEmptyDataField() throws Exception
+    {
+        final Decoder decoder = decodeHeartbeat(EMPTY_DATA_FIELD_MESSAGE);
+
+        assertInvalid(decoder, TAG_SPECIFIED_WITHOUT_A_VALUE, 119);
+    }
+
+    @Test
+    public void shouldSkipEmptyDataFieldWhenAllowingEmptyTags() throws Exception
+    {
+        final Decoder decoder = decodeHeartbeatAllowingEmptyTags(EMPTY_DATA_FIELD_MESSAGE);
+
+        assertFalse(hasDataField(decoder));
+
+        assertValid(decoder);
+    }
+
+    @Test
+    public void shouldSkipEmptyDataFieldWithoutLengthFieldWhenAllowingEmptyTags() throws Exception
+    {
+        final Decoder decoder = (Decoder)heartbeatAllowingEmptyTags.getConstructor().newInstance();
+        // Leaves a DataFieldLength behind in the reused decoder
+        decode(ENCODED_MESSAGE, decoder);
+        decode(EMPTY_DATA_FIELD_WITHOUT_LENGTH_FIELD_MESSAGE, decoder);
+
+        assertFalse(hasDataField(decoder));
+
+        assertValid(decoder);
+    }
+
+    @Test
     public void setsMissingOptionalValues() throws Exception
     {
         final Decoder decoder = decodeHeartbeat(ENCODED_MESSAGE);
