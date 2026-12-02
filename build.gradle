@@ -265,7 +265,7 @@ subprojects {
     tasks.register('testJar', Jar) {
         dependsOn testClasses
         archiveClassifier.set('tests')
-        archiveBaseName.set("test-${base.archivesName}")
+        archiveBaseName.set("test-${base.archivesName.get()}")
         from sourceSets.test.output
     }
 
