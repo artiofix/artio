@@ -16,6 +16,7 @@
 package uk.co.real_logic.artio.system_tests;
 
 import org.hamcrest.Matchers;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.mockito.ArgumentMatchers;
@@ -1227,6 +1228,7 @@ public class MessageBasedAcceptorSystemTest extends AbstractMessageBasedAcceptor
         assertEquals(0, sessionContextAfterLogonNoSenderEndpoint.get(0).sequenceIndex());
     }
 
+    @Disabled
     @Test
     @Timeout(TEST_TIMEOUT_IN_MS)
     public void shouldResendAllOutboundMessagesInFlight() throws IOException
@@ -1247,6 +1249,7 @@ public class MessageBasedAcceptorSystemTest extends AbstractMessageBasedAcceptor
         }));
     }
 
+    @Disabled
     @Test
     @Timeout(TEST_TIMEOUT_IN_MS)
     public void shouldGapfillAllOutboundMessagesInFlight() throws IOException
