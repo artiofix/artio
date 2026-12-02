@@ -41,6 +41,11 @@ import static org.junit.jupiter.api.Assertions.*;
 import static uk.co.real_logic.artio.LogTag.FIX_TEST;
 import static uk.co.real_logic.artio.system_tests.SystemTestUtil.*;
 
+/**
+ * A raw FIX connection for the system tests.
+ * <p>
+ * {@link TestFixConnection} is a copy of it, without the JUnit assertions, for the benchmarks.
+ */
 public final class FixConnection implements AutoCloseable
 {
     static final IdleStrategy ADMIN_IDLE_STRATEGY = new YieldingIdleStrategy();

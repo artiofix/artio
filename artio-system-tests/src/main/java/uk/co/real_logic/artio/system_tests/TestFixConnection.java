@@ -23,6 +23,7 @@ import uk.co.real_logic.artio.OrdStatus;
 import uk.co.real_logic.artio.Side;
 import uk.co.real_logic.artio.builder.*;
 import uk.co.real_logic.artio.decoder.*;
+import uk.co.real_logic.artio.fields.RejectReason;
 import uk.co.real_logic.artio.fields.UtcTimestampEncoder;
 import uk.co.real_logic.artio.util.MutableAsciiBuffer;
 
@@ -33,6 +34,12 @@ import java.nio.channels.SocketChannel;
 
 import static uk.co.real_logic.artio.LogTag.FIX_TEST;
 
+/**
+ * A raw FIX connection for the benchmarks, such as {@code JustLogonClient}.
+ * <p>
+ * It is a copy of {@code FixConnection} in this module's test sources, without the JUnit assertions, since JUnit
+ * isn't available outside the tests.
+ */
 public final class TestFixConnection implements AutoCloseable
 {
     public static final int BUFFER_SIZE = 8 * 1024;
@@ -307,8 +314,8 @@ public final class TestFixConnection implements AutoCloseable
 
             if (!decoder.validate())
             {
-                // TODO: fail("Failed: " + RejectReason.decode(decoder.rejectReason()) + " for " +
-                //  decoder.invalidTagId());
+                throw new IllegalStateException("Failed: " + RejectReason.decode(decoder.rejectReason()) + " for " +
+                    decoder.invalidTagId());
             }
 
             // check MsgType in case we read an unexpected message, but with a compatible structure
@@ -318,7 +325,11 @@ public final class TestFixConnection implements AutoCloseable
                 final String expectedMsgType = (String)messageTypeAsStringField.get(null);
                 final SessionHeaderDecoder header = decoder.header();
                 final String actualMsgType = new String(header.msgType(), 0, header.msgTypeLength());
-                // TODO: assertEquals("MsgType", expectedMsgType, actualMsgType);
+                if (!expectedMsgType.equals(actualMsgType))
+                {
+                    throw new IllegalStateException(
+                        "MsgType: expected " + expectedMsgType + " but was " + actualMsgType);
+                }
             }
             catch (final NoSuchFieldException | IllegalAccessException e)
             {
@@ -396,7 +407,7 @@ public final class TestFixConnection implements AutoCloseable
             final int written = socket.write(writeBuffer);
             if (length != written)
             {
-                throw new IllegalStateException("TODO");
+                throw new IllegalStateException("Wrote " + written + " of " + length + " bytes");
             }
             DebugLogger.log(FIX_TEST, "> [" + writeAsciiBuffer.getAscii(offset, length) + "]");
             writeBuffer.clear();
@@ -421,7 +432,12 @@ public final class TestFixConnection implements AutoCloseable
 
     private void assertSeqNum(final int msgSeqNum, final Decoder decoder)
     {
-        // TODO; assertEquals(decoder.toString(), msgSeqNum, decoder.header().msgSeqNum());
+        final int actualMsgSeqNum = decoder.header().msgSeqNum();
+        if (msgSeqNum != actualMsgSeqNum)
+        {
+            throw new IllegalStateException(
+                decoder + ": expected MsgSeqNum " + msgSeqNum + " but was " + actualMsgSeqNum);
+        }
     }
 
     public RejectDecoder readReject()
