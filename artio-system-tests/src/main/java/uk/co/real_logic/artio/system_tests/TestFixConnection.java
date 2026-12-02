@@ -23,10 +23,12 @@ import uk.co.real_logic.artio.OrdStatus;
 import uk.co.real_logic.artio.Side;
 import uk.co.real_logic.artio.builder.*;
 import uk.co.real_logic.artio.decoder.*;
+import uk.co.real_logic.artio.fields.RejectReason;
 import uk.co.real_logic.artio.fields.UtcTimestampEncoder;
 import uk.co.real_logic.artio.util.MutableAsciiBuffer;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.nio.channels.SocketChannel;
 
@@ -42,6 +44,17 @@ public final class TestFixConnection implements AutoCloseable
 {
     public static final int BUFFER_SIZE = 8 * 1024;
     private static final int OFFSET = 0;
+
+    public static final String PROXY_SOURCE_IP = "192.168.0.1";
+    public static final int PROXY_SOURCE_PORT = 56324;
+
+    public static final String LARGEST_PROXY_SOURCE_IP = "ffff:f...f:ffff";
+    public static final int LARGEST_PROXY_SOURCE_PORT = 65535;
+
+    public static final int PROXY_V2_SOURCE_PORT = 56546;
+
+    public static final String PROXY_V2_IPV6_SOURCE_IP = "fdaa:bbcc:ddee:0:5e8:349b:d23d:f168";
+    public static final int PROXY_V2_IPV6_SOURCE_PORT = 44858;
 
     private final ByteBuffer writeBuffer = ByteBuffer.allocateDirect(BUFFER_SIZE);
     private final MutableAsciiBuffer writeAsciiBuffer = new MutableAsciiBuffer(writeBuffer);
@@ -92,6 +105,101 @@ public final class TestFixConnection implements AutoCloseable
         {
             return false;
         }
+    }
+
+    void sendProxyV1Line()
+    {
+        final int length = writeAsciiBuffer.putAscii(
+            0, "PROXY TCP4 " + PROXY_SOURCE_IP + " 192.168.0.11 " + PROXY_SOURCE_PORT + " 443\r\n");
+        send(0, length);
+    }
+
+    void sendProxyV1LargestLine()
+    {
+        final int length = writeAsciiBuffer.putAscii(
+            0, "PROXY UNKNOWN " + LARGEST_PROXY_SOURCE_IP +
+            " ffff:f...f:ffff " + LARGEST_PROXY_SOURCE_PORT + " 65535\r\n");
+        send(0, length);
+    }
+
+    void sendProxyV2LineTcpV4()
+    {
+        final byte[] bytes =
+        {
+            13, 10, 13, 10,
+            0, 13, 10, 81,
+            85, 73, 84, 10,
+            33, 17, 0, 12,
+
+            -64, -88, 0, 1,
+            -64, -88, 0, 1,
+            -36, -30,
+            19, -120,
+        };
+
+        sendBytes(bytes);
+    }
+
+    void sendProxyV2LineTcpV6()
+    {
+        final byte[] bytes =
+        {
+            13, 10, 13, 10,
+            0, 13, 10, 81,
+            85, 73, 84, 10,
+            33, 33, 0, 36,
+
+            // ipv6 source addr
+            -3, -86, -69, -52,
+            -35, -18, 0, 0,
+            5, -24, 52, -101,
+            -46, 61, -15, 104,
+
+            // ipv6 dest addr
+            -3, -86, -69, -52,
+            -35, -18, 0, 0,
+            5, -24, 52, -101,
+            -46, 61, -15, 104,
+
+            // ipv6 source port
+            -81, 58,
+
+            // ipv6 dest port
+            19, -120
+        };
+
+        sendBytes(bytes);
+    }
+
+    void sendProxyV2LineTcpV6Localhost()
+    {
+        final byte[] bytes =
+        {
+            13, 10, 13, 10,
+            0, 13, 10, 81,
+            85, 73, 84, 10,
+            33, 33, 0, 36,
+
+            // ipv6 source addr
+            0, 0, 0, 0,
+            0, 0, 0, 0,
+            0, 0, 0, 0,
+            0, 0, 0, 1,
+
+            // ipv6 dest addr
+            0, 0, 0, 0,
+            0, 0, 0, 0,
+            0, 0, 0, 0,
+            0, 0, 0, 1,
+
+            // ipv6 source port
+            -81, 58,
+
+            // ipv6 dest port
+            19, -120
+        };
+
+        sendBytes(bytes);
     }
 
     public void sendBytes(final byte[] bytes)
@@ -179,6 +287,13 @@ public final class TestFixConnection implements AutoCloseable
         return readMessage(new ExecutionReportDecoder());
     }
 
+    public ExecutionReportDecoder readExecutionReport(final int msgSeqNum)
+    {
+        final ExecutionReportDecoder executionReport = readExecutionReport();
+        assertSeqNum(msgSeqNum, executionReport);
+        return executionReport;
+    }
+
     public <T extends Decoder> T readMessage(final T decoder)
     {
         try
@@ -196,6 +311,30 @@ public final class TestFixConnection implements AutoCloseable
             }
 
             decoder.decode(asciiReadBuffer, OFFSET, endOfMessage);
+
+            if (!decoder.validate())
+            {
+                throw new IllegalStateException("Failed: " + RejectReason.decode(decoder.rejectReason()) + " for " +
+                    decoder.invalidTagId());
+            }
+
+            // check MsgType in case we read an unexpected message, but with a compatible structure
+            try
+            {
+                final Field messageTypeAsStringField = decoder.getClass().getDeclaredField("MESSAGE_TYPE_AS_STRING");
+                final String expectedMsgType = (String)messageTypeAsStringField.get(null);
+                final SessionHeaderDecoder header = decoder.header();
+                final String actualMsgType = new String(header.msgType(), 0, header.msgTypeLength());
+                if (!expectedMsgType.equals(actualMsgType))
+                {
+                    throw new IllegalStateException(
+                        "MsgType: expected " + expectedMsgType + " but was " + actualMsgType);
+                }
+            }
+            catch (final NoSuchFieldException | IllegalAccessException e)
+            {
+                LangUtil.rethrowUnchecked(e);
+            }
 
             readBuffer.clear();
             if (endOfMessage != -1)
@@ -282,6 +421,23 @@ public final class TestFixConnection implements AutoCloseable
     public LogonDecoder readLogon()
     {
         return readMessage(new LogonDecoder());
+    }
+
+    public LogonDecoder readLogon(final int msgSeqNum)
+    {
+        final LogonDecoder logonReply = readLogon();
+        assertSeqNum(msgSeqNum, logonReply);
+        return logonReply;
+    }
+
+    private void assertSeqNum(final int msgSeqNum, final Decoder decoder)
+    {
+        final int actualMsgSeqNum = decoder.header().msgSeqNum();
+        if (msgSeqNum != actualMsgSeqNum)
+        {
+            throw new IllegalStateException(
+                decoder + ": expected MsgSeqNum " + msgSeqNum + " but was " + actualMsgSeqNum);
+        }
     }
 
     public RejectDecoder readReject()
