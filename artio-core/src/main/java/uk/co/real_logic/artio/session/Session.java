@@ -1408,8 +1408,12 @@ public class Session
                     {
                         lastResendChunkMsgSeqNum = endOfResendRequestRange;
                         endOfResendRequestRange = msgSeqNum;
+                        return checkNormalSeqNoChange(msgSeqNum, timeInNs, isPossDupOrResend, position);
                     }
-                    return checkNormalSeqNoChange(msgSeqNum, timeInNs, isPossDupOrResend, position);
+
+                    // An open ended resend request already asks for this message, so don't count it as received:
+                    // the counterparty resends it, and if it doesn't the next message shows the gap.
+                    return CONTINUE;
                 }
             }
             else
@@ -1448,6 +1452,14 @@ public class Session
     private int endOfResendMsgSeqNum()
     {
         return endOfResendRequestRange;
+    }
+
+    // A message that arrives ahead of an open ended resend isn't counted as received, so it isn't at the expected
+    // sequence number even when it follows the previous message.
+    private boolean isAboveOpenEndedResendRange(final int msgSeqNo)
+    {
+        return awaitingResend && !closedResendInterval && !sendRedundantResendRequests &&
+            msgSeqNo > endOfResendRequestRange;
     }
 
     private Action requestResend(final int expectedSeqNo, final int receivedMsgSeqNo)
@@ -1917,8 +1929,8 @@ public class Session
         final long position)
     {
         final SessionState state = this.state;
-        if (msgSeqNo == expectedReceivedSeqNum() && state != DISCONNECTED && state != DISABLED &&
-            !disableHeartbeatRepliesToTestRequests)
+        if ((msgSeqNo == expectedReceivedSeqNum() || isAboveOpenEndedResendRange(msgSeqNo)) &&
+            state != DISCONNECTED && state != DISABLED && !disableHeartbeatRepliesToTestRequests)
         {
             final int sentSeqNum = newSentSeqNum();
             final long sentPosition = proxy.sendHeartbeat(

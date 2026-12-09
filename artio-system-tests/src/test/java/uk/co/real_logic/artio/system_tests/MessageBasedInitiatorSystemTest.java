@@ -539,22 +539,26 @@ public class MessageBasedInitiatorSystemTest
         assertEquals(3, report3.messageSequenceNumber(), report3.toString());
         assertEquals(EXECUTION_REPORT_MESSAGE_AS_STR, report3.msgType(), report3.toString());
         assertEquals("Y", report3.possDup(), report3.toString());
+        assertTrue(report3.isValid(), report3.toString());
 
         final FixMessage gapFill = messages.get(3);
         assertEquals(4, gapFill.messageSequenceNumber(), gapFill.toString());
         assertEquals(SEQUENCE_RESET_MESSAGE_AS_STR, gapFill.msgType(), gapFill.toString());
         assertEquals("Y", gapFill.gapFill(), gapFill.toString());
         assertEquals("Y", gapFill.possDup(), gapFill.toString());
+        assertTrue(gapFill.isValid(), gapFill.toString());
 
         final FixMessage report5 = messages.get(4);
         assertEquals(5, report5.messageSequenceNumber(), report5.toString());
         assertEquals(EXECUTION_REPORT_MESSAGE_AS_STR, report5.msgType(), report5.toString());
         assertEquals("Y", report5.possDup(), report5.toString());
+        assertTrue(report5.isValid(), report5.toString());
 
         final FixMessage report6 = messages.get(5);
         assertEquals(6, report6.messageSequenceNumber(), report6.toString());
         assertEquals(EXECUTION_REPORT_MESSAGE_AS_STR, report6.msgType(), report6.toString());
         assertNull(report6.possDup(), report6.toString());
+        assertTrue(report6.isValid(), report6.toString());
     }
 
     private void sendTwoOrdersReceiveOneReportAndDisconnect(

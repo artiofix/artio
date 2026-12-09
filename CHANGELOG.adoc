@@ -4,6 +4,7 @@
 
 * Compute CheckSum(10) from unsigned bytes, so non-ASCII data cannot make it negative. (https://github.com/artiofix/artio/pull/608[#608])
 * Encode BeginString and BodyLength in FollowerSessionReply (https://github.com/artiofix/artio/pull/614[#614])
+* Don't count a message that arrives ahead of an open ended resend as received, so a resend that ends with a GapFill completes, and the message is requested again if the resend doesn't include it. Addresses scenarios 2 and 4 of https://github.com/artiofix/artio/issues/611[#611].
 
 == 0.188.1 (2026-11-25)
 
