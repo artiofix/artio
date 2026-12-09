@@ -965,6 +965,31 @@ public abstract class AbstractSessionTest
     }
 
     @Test
+    public void shouldEndResendWhenAGapFillCoversAMessageAboveTheRange()
+    {
+        givenActive();
+        fakeClock.advanceMilliSeconds(10);
+
+        onMessage(3);
+        verify(sessionProxy).sendResendRequest(1, 1, 0, SEQUENCE_INDEX, NO_LAST_MSG_SEQ_NUM_PROCESSED);
+        reset(messageInfo);
+
+        onMessage(4);
+        verify(messageInfo).isValid(false);
+
+        // The counterparty gap-fills over 4 as well, so it isn't resent.
+        onGapFill(1, 5);
+        assertNotAwaitingResend();
+        assertEquals(4, session().lastReceivedMsgSeqNum());
+
+        reset(messageInfo);
+        onMessage(5);
+        verify(messageInfo, never()).isValid(false);
+        assertEquals(5, session().lastReceivedMsgSeqNum());
+        assertNotAwaitingResend();
+    }
+
+    @Test
     public void shouldRequestAMessageAboveTheRangeAgainIfTheResendDoesNotIncludeIt()
     {
         givenActive();
