@@ -260,7 +260,10 @@ public class ExternallyControlledSystemTest extends AbstractGatewayToGatewaySyst
 
         assertEquals(acceptingSession.id(), writerSessionId);
 
-        final FixMessage resentNewOrderSingle = awaitMessageFromSessionWriter(3, 1);
+        // The initiator is still awaiting the resend of 1..0, which the replay doesn't complete, so the messages that
+        // arrive ahead of it aren't counted as received: its last received sequence number stays at the Logon's, 2.
+        final int lastReceivedMsgSeqNum = 2;
+        final FixMessage resentNewOrderSingle = awaitMessageFromSessionWriter(lastReceivedMsgSeqNum, 1);
         assertEquals("Y", resentNewOrderSingle.possDup());
 
         // Check we can continue to use the session writer after session reconnected.
@@ -268,7 +271,7 @@ public class ExternallyControlledSystemTest extends AbstractGatewayToGatewaySyst
         initiatingOtfAcceptor.messages().clear();
         final int secondNOSSeqNum = acceptingSession.lastSentMsgSeqNum() + 1;
         writeMessageWith(sessionWriter, secondNOSSeqNum);
-        awaitMessageFromSessionWriter(secondNOSSeqNum, secondNOSSeqNum);
+        awaitMessageFromSessionWriter(lastReceivedMsgSeqNum, secondNOSSeqNum);
     }
 
     @Test

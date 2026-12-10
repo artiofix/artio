@@ -935,6 +935,104 @@ public abstract class AbstractSessionTest
     }
 
     @Test
+    public void shouldEndResendWhenAMessageAboveTheRangeIsResentAfterAGapFill()
+    {
+        givenActive();
+        fakeClock.advanceMilliSeconds(10);
+
+        onMessage(3);
+        verify(sessionProxy).sendResendRequest(1, 1, 0, SEQUENCE_INDEX, NO_LAST_MSG_SEQ_NUM_PROCESSED);
+        assertAwaitingResend();
+        reset(messageInfo);
+
+        // Sent before the counterparty reads the ResendRequest: above the range, so it comes back in the resend.
+        onMessage(4);
+        verify(messageInfo).isValid(false);
+
+        // The counterparty gap-fills 1 to 3 and resends 4, as the open-ended ResendRequest asked.
+        onGapFill(1, 4);
+        assertNotAwaitingResend();
+
+        reset(messageInfo);
+        onPossDupMessage(4);
+        verify(messageInfo, never()).isValid(false);
+        assertEquals(4, session().lastReceivedMsgSeqNum());
+
+        onMessage(5);
+        verify(messageInfo, never()).isValid(false);
+        assertEquals(5, session().lastReceivedMsgSeqNum());
+        assertNotAwaitingResend();
+    }
+
+    @Test
+    public void shouldEndResendWhenAGapFillCoversAMessageAboveTheRange()
+    {
+        givenActive();
+        fakeClock.advanceMilliSeconds(10);
+
+        onMessage(3);
+        verify(sessionProxy).sendResendRequest(1, 1, 0, SEQUENCE_INDEX, NO_LAST_MSG_SEQ_NUM_PROCESSED);
+        reset(messageInfo);
+
+        onMessage(4);
+        verify(messageInfo).isValid(false);
+
+        // The counterparty gap-fills over 4 as well, so it isn't resent.
+        onGapFill(1, 5);
+        assertNotAwaitingResend();
+        assertEquals(4, session().lastReceivedMsgSeqNum());
+
+        reset(messageInfo);
+        onMessage(5);
+        verify(messageInfo, never()).isValid(false);
+        assertEquals(5, session().lastReceivedMsgSeqNum());
+        assertNotAwaitingResend();
+    }
+
+    @Test
+    public void shouldRequestAMessageAboveTheRangeAgainIfTheResendDoesNotIncludeIt()
+    {
+        givenActive();
+        fakeClock.advanceMilliSeconds(10);
+
+        onMessage(3);
+        verify(sessionProxy).sendResendRequest(1, 1, 0, SEQUENCE_INDEX, NO_LAST_MSG_SEQ_NUM_PROCESSED);
+        reset(messageInfo);
+
+        onMessage(4);
+        verify(messageInfo).isValid(false);
+
+        // The resend ends at 3, the end of the range, without 4.
+        onGapFill(1, 3);
+        onPossDupMessage(3);
+        assertNotAwaitingResend();
+        assertEquals(3, session().lastReceivedMsgSeqNum());
+
+        // 4 was never processed as valid, so 5 shows a gap and 4 is requested again.
+        onMessage(5);
+        verify(sessionProxy).sendResendRequest(2, 4, 0, SEQUENCE_INDEX, NO_LAST_MSG_SEQ_NUM_PROCESSED);
+        assertAwaitingResend();
+    }
+
+    @Test
+    public void shouldReplyToATestRequestAboveTheResendRangeWhileAwaitingResend()
+    {
+        givenActive();
+        fakeClock.advanceMilliSeconds(10);
+
+        onMessage(3);
+        verify(sessionProxy).sendResendRequest(1, 1, 0, SEQUENCE_INDEX, NO_LAST_MSG_SEQ_NUM_PROCESSED);
+        onMessage(4);
+
+        session().onTestRequest(5, testReqId, testReqId.length, sendingTime(), UNKNOWN, false, false, POSITION);
+
+        verify(sessionProxy).sendHeartbeat(anyInt(), eq(testReqId), eq(testReqId.length), eq(SEQUENCE_INDEX), anyInt());
+        // Replying doesn't count the TestRequest either: it is past the resend range, like 4.
+        assertAwaitingResend();
+        assertEquals(3, session().lastReceivedMsgSeqNum());
+    }
+
+    @Test
     public void shouldDisconnectIfBeginStringIsInvalidAtLogon()
     {
         onBeginString(true);
