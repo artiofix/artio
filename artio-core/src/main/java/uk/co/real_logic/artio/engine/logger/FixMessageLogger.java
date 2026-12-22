@@ -31,6 +31,8 @@ import uk.co.real_logic.artio.CommonConfiguration;
 import uk.co.real_logic.artio.fixp.FixPMessageConsumer;
 import uk.co.real_logic.artio.messages.FixMessageDecoder;
 
+import java.util.Properties;
+
 import static io.aeron.CommonContext.IPC_CHANNEL;
 import static uk.co.real_logic.artio.CommonConfiguration.DEFAULT_INBOUND_LIBRARY_STREAM;
 import static uk.co.real_logic.artio.CommonConfiguration.DEFAULT_OUTBOUND_LIBRARY_STREAM;
@@ -54,17 +56,42 @@ public class FixMessageLogger implements Agent
         public static final int MAXIMUM_MAXIMUM_BUFFER_SIZE = ExpandableArrayBuffer.MAX_ARRAY_LENGTH - 1;
         public static final int DEFAULT_MAXIMUM_BUFFER_SIZE = ExpandableArrayBuffer.MAX_ARRAY_LENGTH / 2;
 
+        private final Properties properties;
         private FixMessageConsumer fixMessageConsumer;
         private Aeron.Context context;
         private boolean ownsAeronClient;
         private Aeron aeron;
-        private String libraryAeronChannel = IPC_CHANNEL;
-        private int inboundStreamId = DEFAULT_INBOUND_LIBRARY_STREAM;
-        private int outboundStreamId = DEFAULT_OUTBOUND_LIBRARY_STREAM;
-        private int outboundReplayStreamId = DEFAULT_OUTBOUND_REPLAY_STREAM;
-        private int compactionSize = DEFAULT_COMPACTION_SIZE;
-        public int maximumBufferSize = DEFAULT_MAXIMUM_BUFFER_SIZE;
+        private String libraryAeronChannel;
+        private int inboundStreamId;
+        private int outboundStreamId;
+        private int outboundReplayStreamId;
+        private int compactionSize;
+        public int maximumBufferSize;
         private FixPMessageConsumer fixPMessageConsumer;
+
+        /**
+         * Construct a Configuration using default values and loading from system properties.
+         */
+        public Configuration()
+        {
+            this(System.getProperties());
+        }
+
+        /**
+         * Construct a Configuration using default values loaded from the supplied properties.
+         *
+         * @param properties to load the configuration from.
+         */
+        public Configuration(final Properties properties)
+        {
+            this.properties = properties;
+            this.libraryAeronChannel = IPC_CHANNEL;
+            this.inboundStreamId = DEFAULT_INBOUND_LIBRARY_STREAM;
+            this.outboundStreamId = DEFAULT_OUTBOUND_LIBRARY_STREAM;
+            this.outboundReplayStreamId = DEFAULT_OUTBOUND_REPLAY_STREAM;
+            this.compactionSize = DEFAULT_COMPACTION_SIZE;
+            this.maximumBufferSize = DEFAULT_MAXIMUM_BUFFER_SIZE;
+        }
 
         /**
          * Provide a consumer for FIX messages that are logger by the stream.
@@ -249,7 +276,7 @@ public class FixMessageLogger implements Agent
             {
                 if (context == null)
                 {
-                    context(new Aeron.Context());
+                    context(new Aeron.Context(properties));
                 }
                 if (Strings.isEmpty(context.clientName()))
                 {
@@ -259,7 +286,7 @@ public class FixMessageLogger implements Agent
                 aeron = Aeron.connect(context);
             }
 
-            if (CommonContext.shouldPrintConfigurationOnStart())
+            if (CommonContext.shouldPrintConfigurationOnStart(properties))
             {
                 System.out.println(this);
             }
@@ -331,7 +358,7 @@ public class FixMessageLogger implements Agent
         final FixMessageLogger logger = new FixMessageLogger(configuration);
 
         final AgentRunner runner = new AgentRunner(
-            CommonConfiguration.backoffIdleStrategy(),
+            CommonConfiguration.backoffIdleStrategy(configuration.properties),
             Throwable::printStackTrace,
             null,
             logger);

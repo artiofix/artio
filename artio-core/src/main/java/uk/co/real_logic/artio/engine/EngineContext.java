@@ -268,7 +268,10 @@ public class EngineContext implements AutoCloseable
             inboundIndexRegistrationId = inboundIndexSubscription.registrationId();
 
             final Indexer inboundIndexer = new Indexer(
-                inboundIndices, configuration.agentNamePrefix(), configuration.archiveReplayStream());
+                configuration.backoffIdleStrategySupplier().get(),
+                inboundIndices,
+                configuration.agentNamePrefix(),
+                configuration.archiveReplayStream());
             inboundArchivingAgents = new ArchivingAgents(
                 inboundIndexer, null, inboundIndexSubscription, inboundCompletionPosition);
 
@@ -292,7 +295,10 @@ public class EngineContext implements AutoCloseable
             outboundIndexRegistrationId = outboundIndexSubscription.registrationId();
 
             final Indexer outboundIndexer = new Indexer(
-                outboundIndices, configuration.agentNamePrefix(), configuration.archiveReplayStream());
+                configuration.backoffIdleStrategySupplier().get(),
+                outboundIndices,
+                configuration.agentNamePrefix(),
+                configuration.archiveReplayStream());
             final AbstractReplayer replayer = replayer();
             outboundArchivingAgents = new ArchivingAgents(
                 outboundIndexer, replayer, outboundIndexSubscription, outboundLibraryCompletionPosition);

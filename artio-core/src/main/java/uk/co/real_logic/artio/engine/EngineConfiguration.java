@@ -22,6 +22,7 @@ import org.agrona.BufferUtil;
 import org.agrona.CloseHelper;
 import org.agrona.IoUtil;
 import org.agrona.Strings;
+import org.agrona.SystemUtil;
 import org.agrona.Verify;
 import org.agrona.collections.IntHashSet;
 import org.agrona.collections.Long2ObjectCache;
@@ -64,10 +65,10 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
-import static java.lang.Integer.getInteger;
-import static java.lang.System.getProperty;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.agrona.BitUtil.findNextPositivePowerOfTwo;
+import static org.agrona.SystemUtil.getBoolean;
+import static org.agrona.SystemUtil.getInteger;
 import static uk.co.real_logic.artio.AtomicBuffers.checkAligned;
 import static uk.co.real_logic.artio.admin.ArtioAdminConfiguration.DEFAULT_INBOUND_ADMIN_STREAM_ID;
 import static uk.co.real_logic.artio.admin.ArtioAdminConfiguration.DEFAULT_OUTBOUND_ADMIN_STREAM_ID;
@@ -110,22 +111,6 @@ public final class EngineConfiguration extends CommonConfiguration implements Au
      * Property name for enabling or disabling checksum calculation for index files
      */
     public static final String INDEX_CHECKSUM_ENABLED_PROP = "logging.checksum.enabled";
-
-    /**
-     * Deprecated property name for size of logging index files. Do not use this, set
-     * {@link #REPLAY_INDEX_RECORD_CAPACITY_PROP} instead.
-     */
-    @Deprecated
-    public static final String REPLAY_INDEX_FILE_SIZE_PROP = "logging.index.size";
-
-    static
-    {
-        if (System.getProperty(REPLAY_INDEX_FILE_SIZE_PROP) != null)
-        {
-            System.err.println(REPLAY_INDEX_FILE_SIZE_PROP + " is deprecated, please use " +
-                REPLAY_INDEX_RECORD_CAPACITY_PROP + " instead.");
-        }
-    }
 
     // Care needs to be taken when setting the fragment limits, and buffer sizes
     // The inbound bytes received and buffer sizes should always be set low enough
@@ -246,17 +231,16 @@ public final class EngineConfiguration extends CommonConfiguration implements Au
 
     private String host = null;
     private int port;
-    private int replayIndexFileRecordCapacity = getInteger(
-        REPLAY_INDEX_RECORD_CAPACITY_PROP, DEFAULT_REPLAY_INDEX_RECORD_CAPACITY);
-    private int replayIndexSegmentRecordCapacity = DEFAULT_REPLAY_INDEX_SEGMENT_CAPACITY;
-    private String logFileDir = getProperty(LOG_FILE_DIR_PROP, DEFAULT_LOG_FILE_DIR);
-    private int loggerCacheNumSets = DEFAULT_LOGGER_CACHE_NUM_SETS;
-    private int loggerCacheSetSize = DEFAULT_LOGGER_CACHE_SET_SIZE;
-    private boolean logInboundMessages = true;
-    private boolean logOutboundMessages = true;
-    private boolean printStartupWarnings = true;
-    private IdleStrategy framerIdleStrategy = backoffIdleStrategy();
-    private IdleStrategy archiverIdleStrategy = backoffIdleStrategy();
+    private int replayIndexFileRecordCapacity;
+    private int replayIndexSegmentRecordCapacity;
+    private String logFileDir;
+    private int loggerCacheNumSets;
+    private int loggerCacheSetSize;
+    private boolean logInboundMessages;
+    private boolean logOutboundMessages;
+    private boolean printStartupWarnings;
+    private IdleStrategy framerIdleStrategy;
+    private IdleStrategy archiverIdleStrategy;
     private AtomicBuffer sentSequenceNumberBuffer;
     private AtomicBuffer receivedSequenceNumberBuffer;
     private MappedFile sentSequenceNumberIndex;
@@ -264,85 +248,178 @@ public final class EngineConfiguration extends CommonConfiguration implements Au
     private MappedFile sessionIdBuffer;
     private MappedFile fixPBuffer;
     private SessionIdGenerator sessionIdGenerator;
-    private Set<String> gapfillOnReplayMessageTypes = new HashSet<>(DEFAULT_GAPFILL_ON_REPLAY_MESSAGE_TYPES);
-    private IntHashSet gapfillOnRetransmitILinkTemplateIds = new IntHashSet();
-    private final AeronArchive.Context archiveContext = new AeronArchive.Context();
+    private Set<String> gapfillOnReplayMessageTypes;
+    private IntHashSet gapfillOnRetransmitILinkTemplateIds;
+    private final AeronArchive.Context archiveContext;
     private AeronArchive.Context archiveContextClone;
     private Aeron.Context aeronContextClone;
 
-    private int outboundLibraryFragmentLimit =
-        getInteger(OUTBOUND_LIBRARY_FRAGMENT_LIMIT_PROP, DEFAULT_OUTBOUND_LIBRARY_FRAGMENT_LIMIT);
-    private int replayFragmentLimit =
-        getInteger(REPLAY_FRAGMENT_LIMIT_PROP, DEFAULT_REPLAY_FRAGMENT_LIMIT);
-    private int inboundBytesReceivedLimit =
-        getInteger(INBOUND_BYTES_RECEIVED_LIMIT_PROP, DEFAULT_INBOUND_BYTES_RECEIVED_LIMIT);
-    private int receiverBufferSize =
-        getInteger(RECEIVER_BUFFER_SIZE_PROP, DEFAULT_RECEIVER_BUFFER_SIZE);
-    private int receiverSocketBufferSize =
-        getInteger(RECEIVER_SOCKET_BUFFER_SIZE_PROP, DEFAULT_RECEIVER_SOCKET_BUFFER_SIZE);
-    private int senderSocketBufferSize =
-        getInteger(SENDER_SOCKET_BUFFER_SIZE_PROP, DEFAULT_SENDER_SOCKET_BUFFER_SIZE);
-    private final int sequenceNumberIndexSize =
-        getInteger(SEQUENCE_NUMBER_INDEX_SIZE_PROP, DEFAULT_SEQUENCE_NUMBER_INDEX_SIZE);
-    private final int sessionIdBufferSize =
-        getInteger(SESSION_ID_BUFFER_SIZE_PROP, DEFAULT_SESSION_ID_BUFFER_SIZE);
-    private int senderMaxBytesInBuffer =
-        getInteger(SENDER_MAX_BYTES_IN_BUFFER_PROP, DEFAULT_SENDER_MAX_BYTES_IN_BUFFER);
-    private int noLogonDisconnectTimeoutInMs =
-        getInteger(NO_LOGON_DISCONNECT_TIMEOUT_PROP, DEFAULT_NO_LOGON_DISCONNECT_TIMEOUT_IN_MS);
-    private boolean indexChecksumEnabled = getBoolean(INDEX_CHECKSUM_ENABLED_PROP, DEFAULT_INDEX_CHECKSUM_ENABLED);
+    private int outboundLibraryFragmentLimit;
+    private int replayFragmentLimit;
+    private int inboundBytesReceivedLimit;
+    private int receiverBufferSize;
+    private int receiverSocketBufferSize;
+    private int senderSocketBufferSize;
+    private final int sequenceNumberIndexSize;
+    private final int sessionIdBufferSize;
+    private int senderMaxBytesInBuffer;
+    private int noLogonDisconnectTimeoutInMs;
+    private boolean indexChecksumEnabled;
 
-    private String libraryAeronChannel = null;
-    private Function<EngineConfiguration, TcpChannelSupplier> channelSupplierFactory = DefaultTcpChannelSupplier::new;
+    private String libraryAeronChannel;
+    private Function<EngineConfiguration, TcpChannelSupplier> channelSupplierFactory;
     private SessionPersistenceStrategy sessionPersistenceStrategy;
-    private long slowConsumerTimeoutInMs = DEFAULT_SLOW_CONSUMER_TIMEOUT_IN_MS;
-    private EngineScheduler scheduler = new DefaultEngineScheduler();
-    private ReplayHandler replayHandler = DEFAULT_REPLAY_HANDLER;
-    private FixPRetransmitHandler fixPRetransmitHandler = DEFAULT_BINARY_FIXP_RETRANSMIT_HANDLER;
-    private int outboundReplayStream = DEFAULT_OUTBOUND_REPLAY_STREAM;
-    private int archiveReplayStream = DEFAULT_ARCHIVE_REPLAY_STREAM;
-    private int reproductionLogStream = DEFAULT_REPRODUCTION_LOG_STREAM;
-    private int reproductionReplayStream = DEFAULT_REPRODUCTION_REPLAY_STREAM;
-    private boolean acceptedSessionClosedResendInterval = DEFAULT_CLOSED_RESEND_INTERVAL;
-    private int acceptedSessionResendRequestChunkSize = NO_RESEND_REQUEST_CHUNK_SIZE;
-    private boolean acceptedSessionSendRedundantResendRequests = DEFAULT_SEND_REDUNDANT_RESEND_REQUESTS;
-    private boolean acceptedEnableLastMsgSeqNumProcessed = DEFAULT_ENABLE_LAST_MSG_SEQ_NUM_PROCESSED;
-    private InitialAcceptedSessionOwner initialAcceptedSessionOwner = InitialAcceptedSessionOwner.ENGINE;
-    private AuthenticationStrategy authenticationStrategy = AuthenticationStrategy.none();
-    private FixPAuthenticationStrategy fixPAuthenticationStrategy = FixPAuthenticationStrategy.none();
-    private long indexFileStateFlushTimeoutInMs = DEFAULT_INDEX_FILE_STATE_FLUSH_TIMEOUT_IN_MS;
+    private long slowConsumerTimeoutInMs;
+    private EngineScheduler scheduler;
+    private ReplayHandler replayHandler;
+    private FixPRetransmitHandler fixPRetransmitHandler;
+    private int outboundReplayStream;
+    private int archiveReplayStream;
+    private int reproductionLogStream;
+    private int reproductionReplayStream;
+    private boolean acceptedSessionClosedResendInterval;
+    private int acceptedSessionResendRequestChunkSize;
+    private boolean acceptedSessionSendRedundantResendRequests;
+    private boolean acceptedEnableLastMsgSeqNumProcessed;
+    private InitialAcceptedSessionOwner initialAcceptedSessionOwner;
+    private AuthenticationStrategy authenticationStrategy;
+    private FixPAuthenticationStrategy fixPAuthenticationStrategy;
+    private long indexFileStateFlushTimeoutInMs;
     private FixDictionary acceptorfixDictionary;
-    private boolean lookupDefaultAcceptorfixDictionary = true;
-    private final Map<String, FixDictionary> acceptorFixDictionaryOverrides = new HashMap<>();
-    private boolean deleteLogFileDirOnStart = false;
-    private long authenticationTimeoutInMs = DEFAULT_AUTHENTICATION_TIMEOUT_IN_MS;
-    private boolean bindAtStartup = false;
-    private int initialSequenceIndex = DEFAULT_INITIAL_SEQUENCE_INDEX;
-    private MessageTimingHandler messageTimingHandler = null;
-    private int maxConcurrentSessionReplays = DEFAULT_MAX_CONCURRENT_SESSION_REPLAYS;
-    private int replayPositionBufferSize = DEFAULT_REPLAY_POSITION_BUFFER_SIZE;
-    private long duplicateEngineTimeoutInMs = DEFAULT_DUPLICATE_ENGINE_TIMEOUT_IN_MS;
-    private boolean errorIfDuplicateEngineDetected = true;
-    private int inboundAdminStream = DEFAULT_INBOUND_ADMIN_STREAM_ID;
-    private int outboundAdminStream = DEFAULT_OUTBOUND_ADMIN_STREAM_ID;
-    private FixPProtocolType acceptorFixPProtocol = null;
-    private CancelOnDisconnectTimeoutHandler cancelOnDisconnectTimeoutHandler = null;
-    private FixPCancelOnDisconnectTimeoutHandler fixPCancelOnDisconnectTimeoutHandler = null;
-    private int throttleWindowInMs = NO_THROTTLE_WINDOW;
-    private int throttleLimitOfMessages = NO_THROTTLE_WINDOW;
-    private int throttleBusinessRejectReason = DEFAULT_THROTTLE_BUSINESS_REJECT_REASON;
-    private long timeIndexReplayFlushIntervalInNs = DEFAULT_TIME_INDEX_FLUSH_INTERVAL_IN_NS;
-    private CancelOnDisconnectOption cancelOnDisconnectOption = DO_NOT_CANCEL_ON_DISCONNECT_OR_LOGOUT;
-    private int cancelOnDisconnectTimeoutWindowInMs = DEFAULT_CANCEL_ON_DISCONNECT_TIMEOUT_WINDOW_IN_MS;
-    private long initialConnectionId = (long)(Math.random() * Long.MAX_VALUE);;
-    private long framerCycleThresholdNs = DEFAULT_CYCLE_THRESHOLD_NS;
-    private long indexerCycleThresholdNs = DEFAULT_CYCLE_THRESHOLD_NS;
+    private boolean lookupDefaultAcceptorfixDictionary;
+    private final Map<String, FixDictionary> acceptorFixDictionaryOverrides;
+    private boolean deleteLogFileDirOnStart;
+    private long authenticationTimeoutInMs;
+    private boolean bindAtStartup;
+    private int initialSequenceIndex;
+    private MessageTimingHandler messageTimingHandler;
+    private int maxConcurrentSessionReplays;
+    private int replayPositionBufferSize;
+    private long duplicateEngineTimeoutInMs;
+    private boolean errorIfDuplicateEngineDetected;
+    private int inboundAdminStream;
+    private int outboundAdminStream;
+    private FixPProtocolType acceptorFixPProtocol;
+    private CancelOnDisconnectTimeoutHandler cancelOnDisconnectTimeoutHandler;
+    private FixPCancelOnDisconnectTimeoutHandler fixPCancelOnDisconnectTimeoutHandler;
+    private int throttleWindowInMs;
+    private int throttleLimitOfMessages;
+    private int throttleBusinessRejectReason;
+    private long timeIndexReplayFlushIntervalInNs;
+    private CancelOnDisconnectOption cancelOnDisconnectOption;
+    private int cancelOnDisconnectTimeoutWindowInMs;
+    private long initialConnectionId;
+    private long framerCycleThresholdNs;
+    private long indexerCycleThresholdNs;
 
     private EngineReproductionConfiguration reproductionConfiguration;
-    private ReproductionMessageHandler reproductionMessageHandler = (connectionId, bytes) ->
+    private ReproductionMessageHandler reproductionMessageHandler;
+    private boolean writeReproductionLog;
+
+    /**
+     * Construct a EngineConfiguration using default values and loading from system properties.
+     */
+    public EngineConfiguration()
     {
-    };
-    private boolean writeReproductionLog = false;
+        this(System.getProperties());
+    }
+
+    /**
+     * Construct a EngineConfiguration using default values loaded from the supplied properties.
+     *
+     * @param properties to load the configuration from.
+     */
+    public EngineConfiguration(final Properties properties)
+    {
+        super(properties);
+
+        this.host = null;
+        this.replayIndexFileRecordCapacity = getInteger(
+            properties, REPLAY_INDEX_RECORD_CAPACITY_PROP, DEFAULT_REPLAY_INDEX_RECORD_CAPACITY);
+        this.replayIndexSegmentRecordCapacity = DEFAULT_REPLAY_INDEX_SEGMENT_CAPACITY;
+        this.logFileDir = SystemUtil.getProperty(properties, LOG_FILE_DIR_PROP, DEFAULT_LOG_FILE_DIR);
+        this.loggerCacheNumSets = DEFAULT_LOGGER_CACHE_NUM_SETS;
+        this.loggerCacheSetSize = DEFAULT_LOGGER_CACHE_SET_SIZE;
+        this.logInboundMessages = true;
+        this.logOutboundMessages = true;
+        this.printStartupWarnings = true;
+        this.framerIdleStrategy = backoffIdleStrategy(properties);
+        this.archiverIdleStrategy = backoffIdleStrategy(properties);
+        this.gapfillOnReplayMessageTypes = new HashSet<>(DEFAULT_GAPFILL_ON_REPLAY_MESSAGE_TYPES);
+        this.gapfillOnRetransmitILinkTemplateIds = new IntHashSet();
+        this.archiveContext = new AeronArchive.Context(properties);
+
+        this.outboundLibraryFragmentLimit =
+            getInteger(properties, OUTBOUND_LIBRARY_FRAGMENT_LIMIT_PROP, DEFAULT_OUTBOUND_LIBRARY_FRAGMENT_LIMIT);
+        this.replayFragmentLimit =
+            getInteger(properties, REPLAY_FRAGMENT_LIMIT_PROP, DEFAULT_REPLAY_FRAGMENT_LIMIT);
+        this.inboundBytesReceivedLimit =
+            getInteger(properties, INBOUND_BYTES_RECEIVED_LIMIT_PROP, DEFAULT_INBOUND_BYTES_RECEIVED_LIMIT);
+        this.receiverBufferSize =
+            getInteger(properties, RECEIVER_BUFFER_SIZE_PROP, DEFAULT_RECEIVER_BUFFER_SIZE);
+        this.receiverSocketBufferSize =
+            getInteger(properties, RECEIVER_SOCKET_BUFFER_SIZE_PROP, DEFAULT_RECEIVER_SOCKET_BUFFER_SIZE);
+        this.senderSocketBufferSize =
+            getInteger(properties, SENDER_SOCKET_BUFFER_SIZE_PROP, DEFAULT_SENDER_SOCKET_BUFFER_SIZE);
+        this.sequenceNumberIndexSize =
+            getInteger(properties, SEQUENCE_NUMBER_INDEX_SIZE_PROP, DEFAULT_SEQUENCE_NUMBER_INDEX_SIZE);
+        this.sessionIdBufferSize =
+            getInteger(properties, SESSION_ID_BUFFER_SIZE_PROP, DEFAULT_SESSION_ID_BUFFER_SIZE);
+        this.senderMaxBytesInBuffer =
+            getInteger(properties, SENDER_MAX_BYTES_IN_BUFFER_PROP, DEFAULT_SENDER_MAX_BYTES_IN_BUFFER);
+        this.noLogonDisconnectTimeoutInMs =
+            getInteger(properties, NO_LOGON_DISCONNECT_TIMEOUT_PROP, DEFAULT_NO_LOGON_DISCONNECT_TIMEOUT_IN_MS);
+        this.indexChecksumEnabled = getBoolean(properties, INDEX_CHECKSUM_ENABLED_PROP, DEFAULT_INDEX_CHECKSUM_ENABLED);
+
+        this.libraryAeronChannel = null;
+        this.channelSupplierFactory = DefaultTcpChannelSupplier::new;
+        this.slowConsumerTimeoutInMs = DEFAULT_SLOW_CONSUMER_TIMEOUT_IN_MS;
+        this.scheduler = new DefaultEngineScheduler();
+        this.replayHandler = DEFAULT_REPLAY_HANDLER;
+        this.fixPRetransmitHandler = DEFAULT_BINARY_FIXP_RETRANSMIT_HANDLER;
+        this.outboundReplayStream = DEFAULT_OUTBOUND_REPLAY_STREAM;
+        this.archiveReplayStream = DEFAULT_ARCHIVE_REPLAY_STREAM;
+        this.reproductionLogStream = DEFAULT_REPRODUCTION_LOG_STREAM;
+        this.reproductionReplayStream = DEFAULT_REPRODUCTION_REPLAY_STREAM;
+        this.acceptedSessionClosedResendInterval = DEFAULT_CLOSED_RESEND_INTERVAL;
+        this.acceptedSessionResendRequestChunkSize = NO_RESEND_REQUEST_CHUNK_SIZE;
+        this.acceptedSessionSendRedundantResendRequests = DEFAULT_SEND_REDUNDANT_RESEND_REQUESTS;
+        this.acceptedEnableLastMsgSeqNumProcessed = DEFAULT_ENABLE_LAST_MSG_SEQ_NUM_PROCESSED;
+        this.initialAcceptedSessionOwner = InitialAcceptedSessionOwner.ENGINE;
+        this.authenticationStrategy = AuthenticationStrategy.none();
+        this.fixPAuthenticationStrategy = FixPAuthenticationStrategy.none();
+        this.indexFileStateFlushTimeoutInMs = DEFAULT_INDEX_FILE_STATE_FLUSH_TIMEOUT_IN_MS;
+        this.lookupDefaultAcceptorfixDictionary = true;
+        this.acceptorFixDictionaryOverrides = new HashMap<>();
+        this.deleteLogFileDirOnStart = false;
+        this.authenticationTimeoutInMs = DEFAULT_AUTHENTICATION_TIMEOUT_IN_MS;
+        this.bindAtStartup = false;
+        this.initialSequenceIndex = DEFAULT_INITIAL_SEQUENCE_INDEX;
+        this.messageTimingHandler = null;
+        this.maxConcurrentSessionReplays = DEFAULT_MAX_CONCURRENT_SESSION_REPLAYS;
+        this.replayPositionBufferSize = DEFAULT_REPLAY_POSITION_BUFFER_SIZE;
+        this.duplicateEngineTimeoutInMs = DEFAULT_DUPLICATE_ENGINE_TIMEOUT_IN_MS;
+        this.errorIfDuplicateEngineDetected = true;
+        this.inboundAdminStream = DEFAULT_INBOUND_ADMIN_STREAM_ID;
+        this.outboundAdminStream = DEFAULT_OUTBOUND_ADMIN_STREAM_ID;
+        this.acceptorFixPProtocol = null;
+        this.cancelOnDisconnectTimeoutHandler = null;
+        this.fixPCancelOnDisconnectTimeoutHandler = null;
+        this.throttleWindowInMs = NO_THROTTLE_WINDOW;
+        this.throttleLimitOfMessages = NO_THROTTLE_WINDOW;
+        this.throttleBusinessRejectReason = DEFAULT_THROTTLE_BUSINESS_REJECT_REASON;
+        this.timeIndexReplayFlushIntervalInNs = DEFAULT_TIME_INDEX_FLUSH_INTERVAL_IN_NS;
+        this.cancelOnDisconnectOption = DO_NOT_CANCEL_ON_DISCONNECT_OR_LOGOUT;
+        this.cancelOnDisconnectTimeoutWindowInMs = DEFAULT_CANCEL_ON_DISCONNECT_TIMEOUT_WINDOW_IN_MS;
+        this.initialConnectionId = (long)(Math.random() * Long.MAX_VALUE);
+        this.framerCycleThresholdNs = DEFAULT_CYCLE_THRESHOLD_NS;
+        this.indexerCycleThresholdNs = DEFAULT_CYCLE_THRESHOLD_NS;
+
+        this.reproductionMessageHandler = (connectionId, bytes) ->
+        {
+        };
+        this.writeReproductionLog = false;
+    }
 
     // ---------------------
     // BEGIN SETTERS
@@ -2338,7 +2415,7 @@ public final class EngineConfiguration extends CommonConfiguration implements Au
         aeronContextClone = aeronContext().clone();
         archiveContextClone = archiveContext.clone();
 
-        if (CommonContext.shouldPrintConfigurationOnStart())
+        if (CommonContext.shouldPrintConfigurationOnStart(properties))
         {
             System.out.println(this);
         }

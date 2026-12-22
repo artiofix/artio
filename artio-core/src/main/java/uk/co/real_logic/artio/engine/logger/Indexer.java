@@ -27,7 +27,6 @@ import org.agrona.ErrorHandler;
 import org.agrona.concurrent.Agent;
 import org.agrona.concurrent.AgentInvoker;
 import org.agrona.concurrent.IdleStrategy;
-import uk.co.real_logic.artio.CommonConfiguration;
 import uk.co.real_logic.artio.DebugLogger;
 import uk.co.real_logic.artio.LogTag;
 import uk.co.real_logic.artio.dictionary.generation.Exceptions;
@@ -50,15 +49,18 @@ public class Indexer implements Agent, ControlledFragmentHandler
     private final CharFormatter catchupFormatter = new CharFormatter(
         "Catchup [%s]: recordingId = %s, recordingStopped @ %s, indexStopped @ %s");
 
+    private final IdleStrategy idleStrategy;
     private final List<Index> indices;
     private final String agentNamePrefix;
     private final int archiveReplayStream;
 
     public Indexer(
+        final IdleStrategy idleStrategy,
         final List<Index> indices,
         final String agentNamePrefix,
         final int archiveReplayStream)
     {
+        this.idleStrategy = idleStrategy;
         this.indices = indices;
         this.agentNamePrefix = agentNamePrefix;
         this.archiveReplayStream = archiveReplayStream;
@@ -87,7 +89,6 @@ public class Indexer implements Agent, ControlledFragmentHandler
 
     public void catchIndexUp(final AeronArchive aeronArchive, final ErrorHandler errorHandler)
     {
-        final IdleStrategy idleStrategy = CommonConfiguration.backoffIdleStrategy();
         final AgentInvoker aeronInvoker = aeronArchive.context().aeron().conductorAgentInvoker();
 
         for (int i = 0, size = indices.size(); i < size; i++)

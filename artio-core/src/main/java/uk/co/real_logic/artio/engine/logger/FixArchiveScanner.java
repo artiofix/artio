@@ -25,6 +25,8 @@ import uk.co.real_logic.artio.DebugLogger;
 import uk.co.real_logic.artio.engine.EngineConfiguration;
 import uk.co.real_logic.artio.fixp.FixPMessageConsumer;
 
+import java.util.Properties;
+
 import static uk.co.real_logic.artio.LogTag.ARCHIVE_SCAN;
 import static uk.co.real_logic.artio.engine.logger.FixMessageLogger.Configuration.*;
 
@@ -43,17 +45,28 @@ public class FixArchiveScanner implements AutoCloseable
 
     public static class Configuration
     {
-        private int fragmentLimit = DEFAULT_FRAGMENT_LIMIT;
+        private final Properties properties;
+        private int fragmentLimit;
         private String aeronDirectoryName;
         private IdleStrategy idleStrategy;
-        private int compactionSize = DEFAULT_COMPACTION_SIZE;
-        public int maximumBufferSize = DEFAULT_MAXIMUM_BUFFER_SIZE;
+        private int compactionSize;
+        public int maximumBufferSize;
         private String logFileDir;
         private boolean enableIndexScan;
         private AeronArchive.Context archiveContext;
 
         public Configuration()
         {
+            this(System.getProperties());
+        }
+
+        public Configuration(final Properties properties)
+        {
+            this.properties = properties;
+
+            this.fragmentLimit = DEFAULT_FRAGMENT_LIMIT;
+            this.compactionSize = DEFAULT_COMPACTION_SIZE;
+            this.maximumBufferSize = DEFAULT_MAXIMUM_BUFFER_SIZE;
         }
 
         public Configuration aeronDirectoryName(final String aeronDirectoryName)
@@ -205,7 +218,7 @@ public class FixArchiveScanner implements AutoCloseable
     {
         configuration.conclude();
 
-        final Aeron.Context aeronContext = new Aeron.Context()
+        final Aeron.Context aeronContext = new Aeron.Context(configuration.properties)
             .aeronDirectoryName(configuration.aeronDirectoryName())
             .clientName("fix-archive-scanner");
         final Aeron aeron = Aeron.connect(aeronContext);
@@ -213,11 +226,12 @@ public class FixArchiveScanner implements AutoCloseable
         AeronArchive.Context archiveContext = configuration.archiveContext;
         if (archiveContext == null)
         {
-            archiveContext = new AeronArchive.Context();
+            archiveContext = new AeronArchive.Context(configuration.properties);
             if (archiveContext.controlRequestChannel() == null)
             {
-                archiveContext.controlRequestChannel(AeronArchive.Configuration.localControlChannel())
-                    .controlRequestStreamId(AeronArchive.Configuration.localControlStreamId());
+                archiveContext
+                    .controlRequestChannel(AeronArchive.Configuration.localControlChannel(configuration.properties))
+                    .controlRequestStreamId(AeronArchive.Configuration.localControlStreamId(configuration.properties));
             }
             if (archiveContext.controlResponseChannel() == null)
             {

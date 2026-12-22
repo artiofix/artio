@@ -33,7 +33,6 @@ import org.agrona.collections.MutableLong;
 import org.agrona.concurrent.IdleStrategy;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.agrona.concurrent.status.CountersReader;
-import uk.co.real_logic.artio.CommonConfiguration;
 import uk.co.real_logic.artio.DebugLogger;
 import uk.co.real_logic.artio.MonitoringAgent;
 import uk.co.real_logic.artio.engine.logger.RecordingIdLookup;
@@ -93,7 +92,7 @@ public class RecordingCoordinator implements AutoCloseable, RecordingDescriptorC
         "RecordingCoordinator.recordingStarted: recordingId=%s,direction=%s,sessionId=%s,libraryId=%s");
 
     // Only used on startup and shutdown
-    private final IdleStrategy idleStrategy = CommonConfiguration.backoffIdleStrategy();
+    private final IdleStrategy idleStrategy;
 
     private final SourceLocation outboundLocation;
     private final MutableLong registrationId = new MutableLong(NULL_VALUE);
@@ -132,6 +131,7 @@ public class RecordingCoordinator implements AutoCloseable, RecordingDescriptorC
         final IdleStrategy archiverIdleStrategy,
         final ErrorHandler errorHandler)
     {
+        this.idleStrategy = configuration.backoffIdleStrategySupplier().get();
         this.aeron = aeron;
         this.archive = archive;
         this.configuration = configuration;

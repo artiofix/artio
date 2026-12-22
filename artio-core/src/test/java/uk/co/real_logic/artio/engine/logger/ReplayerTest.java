@@ -113,7 +113,8 @@ public class ReplayerTest extends AbstractLogTest
         when(fragmentHeader.flags()).thenReturn((byte)DataHeaderFlyweight.BEGIN_AND_END_FLAGS);
         when(clock.nanoTime()).thenReturn(DATE_TIME_EPOCH_NS);
         when(publication.tryClaim(anyInt(), any())).thenReturn(1L);
-        when(publication.maxPayloadLength()).thenReturn(Configuration.mtuLength() - DataHeaderFlyweight.HEADER_LENGTH);
+        when(publication.maxPayloadLength())
+            .thenReturn(Configuration.MTU_LENGTH_DEFAULT - DataHeaderFlyweight.HEADER_LENGTH);
 
         when(replayQuery.query(anyLong(), anyInt(), anyInt(), anyInt(), anyInt(), any())).thenReturn(new ArrayList<>());
         when(replayQuery.newReplayOperation(any(), any(), messageTracker.capture())).thenReturn(replayOperation);
