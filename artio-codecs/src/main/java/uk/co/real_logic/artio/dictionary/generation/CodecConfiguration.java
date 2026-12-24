@@ -15,11 +15,13 @@
  */
 package uk.co.real_logic.artio.dictionary.generation;
 
+import org.agrona.SystemUtil;
 import org.agrona.generation.OutputManager;
 import org.agrona.generation.PackageOutputManager;
 
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.util.Properties;
 import java.util.function.BiFunction;
 
 
@@ -64,26 +66,52 @@ public final class CodecConfiguration
     public static final String DEFAULT_PARENT_PACKAGE = "uk.co.real_logic.artio";
     public static final String DEFAULT_FIX_TAGS_IN_JAVADOC = "true";
 
-    private String parentPackage = System.getProperty(PARENT_PACKAGE_PROPERTY, DEFAULT_PARENT_PACKAGE);
-    private boolean flyweightsEnabled = Boolean.getBoolean(FLYWEIGHTS_ENABLED_PROPERTY);
-    private boolean wrapEmptyBuffer = Boolean.getBoolean(WRAP_EMPTY_BUFFER);
-    private boolean allowEmptyTags = Boolean.getBoolean(ALLOW_EMPTY_TAGS);
-    private boolean fixTagsInJavadoc = Boolean.parseBoolean(System.getProperty(
-        FIX_TAGS_IN_JAVADOC, DEFAULT_FIX_TAGS_IN_JAVADOC));
+    private final Properties properties;
+
+    private String parentPackage;
+    private boolean flyweightsEnabled;
+    private boolean wrapEmptyBuffer;
+    private boolean allowEmptyTags;
+    private boolean fixTagsInJavadoc;
     private SharedCodecConfiguration sharedCodecConfiguration;
 
     private String codecRejectUnknownEnumValueEnabled;
     private String outputPath;
 
-    private BiFunction<String, String, OutputManager> outputManagerFactory = PackageOutputManager::new;
-    private GeneratorDictionaryConfiguration.FileOpener fileOpener = FileInputStream::new;
-    private final GeneratorDictionaryConfiguration nonSharedDictionary =
-        new GeneratorDictionaryConfiguration(null, null, null,
-        Boolean.getBoolean(FIX_CODECS_ALLOW_DUPLICATE_FIELDS_PROPERTY));
-    private String decimalFloatOverflowHandler = null;
+    private BiFunction<String, String, OutputManager> outputManagerFactory;
+    private GeneratorDictionaryConfiguration.FileOpener fileOpener;
+    private final GeneratorDictionaryConfiguration nonSharedDictionary;
+    private String decimalFloatOverflowHandler;
 
+    /**
+     * Construct a CodecConfiguration using default values and loading from system properties.
+     */
     public CodecConfiguration()
     {
+        this(System.getProperties());
+    }
+
+    /**
+     * Construct a CodecConfiguration using default values loaded from the supplied properties.
+     *
+     * @param properties to load the configuration from.
+     */
+
+    public CodecConfiguration(final Properties properties)
+    {
+        this.properties = properties;
+
+        this.parentPackage = SystemUtil.getProperty(properties, PARENT_PACKAGE_PROPERTY, DEFAULT_PARENT_PACKAGE);
+        this.flyweightsEnabled = SystemUtil.getBoolean(properties, FLYWEIGHTS_ENABLED_PROPERTY);
+        this.wrapEmptyBuffer = SystemUtil.getBoolean(properties, WRAP_EMPTY_BUFFER);
+        this.allowEmptyTags = SystemUtil.getBoolean(properties, ALLOW_EMPTY_TAGS);
+        this.fixTagsInJavadoc = Boolean.parseBoolean(
+            properties.getProperty(FIX_TAGS_IN_JAVADOC, DEFAULT_FIX_TAGS_IN_JAVADOC));
+        this.outputManagerFactory = PackageOutputManager::new;
+        this.fileOpener = FileInputStream::new;
+        this.nonSharedDictionary = new GeneratorDictionaryConfiguration(null, null, null,
+            SystemUtil.getBoolean(properties, FIX_CODECS_ALLOW_DUPLICATE_FIELDS_PROPERTY));
+        this.decimalFloatOverflowHandler = null;
     }
 
     /**
@@ -338,7 +366,7 @@ public final class CodecConfiguration
 
         if (codecRejectUnknownEnumValueEnabled == null)
         {
-            final String rejectUnknownEnumPropertyValue = System.getProperty(REJECT_UNKNOWN_ENUM_VALUE_PROPERTY);
+            final String rejectUnknownEnumPropertyValue = properties.getProperty(REJECT_UNKNOWN_ENUM_VALUE_PROPERTY);
             codecRejectUnknownEnumValueEnabled = rejectUnknownEnumPropertyValue != null ?
                 rejectUnknownEnumPropertyValue : Generator.RUNTIME_REJECT_UNKNOWN_ENUM_VALUE_PROPERTY;
         }
@@ -364,7 +392,7 @@ public final class CodecConfiguration
         if (decimalFloatOverflowHandler == null)
         {
 
-            decimalFloatOverflowHandler = System.getProperty(FLOAT_OVERFLOW_HANDLER_PROPERTY);
+            decimalFloatOverflowHandler = properties.getProperty(FLOAT_OVERFLOW_HANDLER_PROPERTY);
         }
     }
 }

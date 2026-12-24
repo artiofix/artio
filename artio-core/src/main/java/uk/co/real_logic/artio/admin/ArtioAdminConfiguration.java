@@ -23,11 +23,12 @@ import org.agrona.concurrent.EpochNanoClock;
 import org.agrona.concurrent.IdleStrategy;
 import org.agrona.concurrent.OffsetEpochNanoClock;
 
+import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static io.aeron.CommonContext.IPC_CHANNEL;
-import static java.lang.Integer.getInteger;
+import static org.agrona.SystemUtil.getInteger;
 import static uk.co.real_logic.artio.CommonConfiguration.DEFAULT_REPLY_TIMEOUT_IN_MS;
 import static uk.co.real_logic.artio.CommonConfiguration.backoffIdleStrategy;
 
@@ -63,16 +64,43 @@ public final class ArtioAdminConfiguration
     public static final int DEFAULT_INBOUND_ADMIN_STREAM_ID = 21;
     public static final int DEFAULT_OUTBOUND_ADMIN_STREAM_ID = 22;
 
-    private final AtomicBoolean isConcluded = new AtomicBoolean(false);
-    private final Aeron.Context aeronContext = new Aeron.Context();
+    private final Properties properties;
+    private final AtomicBoolean isConcluded;
+    private final Aeron.Context aeronContext;
 
     private IdleStrategy idleStrategy;
     private EpochNanoClock epochNanoClock;
-    private int inboundAdminStream = getInteger(INBOUND_STREAM_ID_PROP, DEFAULT_INBOUND_ADMIN_STREAM_ID);
-    private int outboundAdminStream = getInteger(OUTBOUND_STREAM_ID_PROP, DEFAULT_OUTBOUND_ADMIN_STREAM_ID);
-    private String aeronChannel = System.getProperty(AERON_CHANNEL_PROP, IPC_CHANNEL);
-    private long replyTimeoutInNs = TimeUnit.MILLISECONDS.toNanos(DEFAULT_REPLY_TIMEOUT_IN_MS);
-    private long connectTimeoutNs = SystemUtil.getDurationInNanos(CONNECT_TIMEOUT_PROP, TimeUnit.SECONDS.toNanos(5));
+    private int inboundAdminStream;
+    private int outboundAdminStream;
+    private String aeronChannel;
+    private long replyTimeoutInNs;
+    private long connectTimeoutNs;
+
+    /**
+     * Construct a ArtioAdminConfiguration using default values and loading from system properties.
+     */
+    public ArtioAdminConfiguration()
+    {
+        this(System.getProperties());
+    }
+
+    /**
+     * Construct a ArtioAdminConfiguration using default values loaded from the supplied properties.
+     *
+     * @param properties to load the configuration from.
+     */
+    public ArtioAdminConfiguration(final Properties properties)
+    {
+        this.properties = properties;
+        this.isConcluded = new AtomicBoolean(false);
+        this.aeronContext = new Aeron.Context(properties);
+        this.inboundAdminStream = getInteger(properties, INBOUND_STREAM_ID_PROP, DEFAULT_INBOUND_ADMIN_STREAM_ID);
+        this.outboundAdminStream = getInteger(properties, OUTBOUND_STREAM_ID_PROP, DEFAULT_OUTBOUND_ADMIN_STREAM_ID);
+        this.aeronChannel = SystemUtil.getProperty(properties, AERON_CHANNEL_PROP, IPC_CHANNEL);
+        this.replyTimeoutInNs = TimeUnit.MILLISECONDS.toNanos(DEFAULT_REPLY_TIMEOUT_IN_MS);
+        this.connectTimeoutNs = SystemUtil.getDurationInNanos(
+            properties, CONNECT_TIMEOUT_PROP, TimeUnit.SECONDS.toNanos(5));
+    }
 
     /**
      * Sets the {@link IdleStrategy} used by blocking Admin operations.
@@ -213,7 +241,7 @@ public final class ArtioAdminConfiguration
         {
             if (idleStrategy() == null)
             {
-                idleStrategy(backoffIdleStrategy());
+                idleStrategy(backoffIdleStrategy(properties));
             }
 
             if (epochNanoClock() == null)
@@ -231,7 +259,7 @@ public final class ArtioAdminConfiguration
                 aeronContext.clientName("fix-artio-admin");
             }
 
-            if (CommonContext.shouldPrintConfigurationOnStart())
+            if (CommonContext.shouldPrintConfigurationOnStart(properties))
             {
                 System.out.println(this);
             }

@@ -17,6 +17,7 @@ package uk.co.real_logic.artio;
 
 import io.aeron.Aeron;
 import io.aeron.archive.client.AeronArchive;
+import org.agrona.SystemUtil;
 import uk.co.real_logic.artio.engine.EngineConfiguration;
 import uk.co.real_logic.artio.fields.EpochFractionFormat;
 import uk.co.real_logic.artio.session.ResendRequestController;
@@ -39,17 +40,18 @@ import org.agrona.concurrent.errors.ErrorConsumer;
 import java.io.File;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import static java.lang.Integer.getInteger;
-import static java.lang.System.getProperty;
 import static java.util.concurrent.TimeUnit.MINUTES;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static java.util.stream.Collectors.toCollection;
+import static org.agrona.SystemUtil.getInteger;
 import static uk.co.real_logic.artio.LivenessDetector.SEND_INTERVAL_FRACTION;
 
 /**
@@ -141,17 +143,6 @@ public class CommonConfiguration
     protected ThreadFactory threadFactory;
     private int fixPAcceptedSessionMaxRetransmissionRange = NO_FIXP_MAX_RETRANSMISSION_RANGE;
 
-    public static boolean getBoolean(final String propertyName, final boolean defaultValue)
-    {
-        final String propertyValue = getProperty(propertyName);
-        if (propertyValue == null)
-        {
-            return defaultValue;
-        }
-
-        return Boolean.parseBoolean(propertyValue);
-    }
-
     public static void validateTimeout(final long timeoutInMs)
     {
         if (timeoutInMs <= 0)
@@ -178,7 +169,7 @@ public class CommonConfiguration
 
     static
     {
-        final String debugPrintMessagesValue = getProperty(DEBUG_PRINT_MESSAGES_PROPERTY);
+        final String debugPrintMessagesValue = System.getProperty(DEBUG_PRINT_MESSAGES_PROPERTY);
         boolean debugPrintMessages = false;
         Set<LogTag> debugTags = Collections.emptySet();
         if (debugPrintMessagesValue != null)
@@ -206,16 +197,16 @@ public class CommonConfiguration
             }
         }
 
-        final String debugPrintThreadValue = getProperty(DEBUG_PRINT_THREAD_PROPERTY);
+        final String debugPrintThreadValue = System.getProperty(DEBUG_PRINT_THREAD_PROPERTY);
         DEBUG_PRINT_THREAD = debugPrintThreadValue == null ? null : debugPrintThreadValue + " : ";
         DEBUG_PRINT_MESSAGES = debugPrintMessages;
         DEBUG_TAGS = debugTags;
 
-        final String loggingSeparator = getProperty(LOGGING_SEPARATOR_PROPERTY);
+        final String loggingSeparator = System.getProperty(LOGGING_SEPARATOR_PROPERTY);
         DEBUG_LOGGING_SEPARATOR =
             loggingSeparator == null ? DEFAULT_DEBUG_LOGGING_SEPARATOR : (byte)loggingSeparator.charAt(0);
 
-        final String debugPrintMessageTypes = getProperty(DEBUG_PRINT_MESSAGE_TYPES_PROPERTY);
+        final String debugPrintMessageTypes = System.getProperty(DEBUG_PRINT_MESSAGE_TYPES_PROPERTY);
         if (debugPrintMessageTypes == null)
         {
             DEBUG_PRINT_MESSAGE_TYPES = null;
@@ -243,9 +234,6 @@ public class CommonConfiguration
     public static final boolean TIME_MESSAGES = Boolean.getBoolean(TIME_MESSAGES_PROPERTY);
     public static final boolean FORCE_WRITES = Boolean.getBoolean(FORCE_WRITES_MESSAGES_PROPERTY);
 
-    public static final int BACKOFF_SPINS = Integer.getInteger("fix.core.spins", 100);
-    public static final int BACKOFF_YIELDS = Integer.getInteger("fix.core.yields", 100);
-
     // ------------------------------------------------
     //          Configuration Defaults
     // ------------------------------------------------
@@ -259,9 +247,6 @@ public class CommonConfiguration
     public static final int DEFAULT_REASONABLE_TRANSMISSION_TIME_IN_S = 3;
     public static final long DEFAULT_REASONABLE_TRANSMISSION_TIME_IN_MS =
         SECONDS.toMillis(DEFAULT_REASONABLE_TRANSMISSION_TIME_IN_S);
-
-    public static final int DEFAULT_INBOUND_MAX_CLAIM_ATTEMPTS = BACKOFF_SPINS + BACKOFF_YIELDS + 1000;
-    public static final int DEFAULT_OUTBOUND_MAX_CLAIM_ATTEMPTS = DEFAULT_INBOUND_MAX_CLAIM_ATTEMPTS;
 
     public static final int DEFAULT_SESSION_BUFFER_SIZE = 16 * 1024;
     public static final long DEFAULT_SENDING_TIME_WINDOW = MINUTES.toMillis(2);
@@ -282,47 +267,108 @@ public class CommonConfiguration
 
     public static final boolean RUNNING_ON_WINDOWS = System.getProperty("os.name").startsWith("Windows");
 
-    private long reasonableTransmissionTimeInMs = DEFAULT_REASONABLE_TRANSMISSION_TIME_IN_MS;
-    private boolean printAeronStreamIdentifiers = Boolean.getBoolean(DEBUG_PRINT_AERON_STREAM_IDENTIFIERS_PROPERTY);
-    private EpochNanoClock epochNanoClock = new OffsetEpochNanoClock();
-    private ErrorHandlerFactory errorHandlerFactory = ErrorHandlerFactory.saveDistinctErrors();
-    private MonitoringAgentFactory monitoringAgentFactory = MonitoringAgentFactory.printDistinctErrors();
-    private IdleStrategy monitoringThreadIdleStrategy = backoffIdleStrategy();
-    private long sendingTimeWindowInMs = DEFAULT_SENDING_TIME_WINDOW;
-    private SessionIdStrategy sessionIdStrategy = SessionIdStrategy.senderAndTarget();
-    private MessageValidationStrategy messageValidationStrategy = MessageValidationStrategy.none();
-    private SessionCustomisationStrategy sessionCustomisationStrategy = SessionCustomisationStrategy.none();
-    private int monitoringBuffersLength = getInteger(
-        MONITORING_BUFFERS_LENGTH_PROPERTY, DEFAULT_MONITORING_BUFFER_LENGTH);
-    private String monitoringFile = null;
-    private long replyTimeoutInMs = DEFAULT_REPLY_TIMEOUT_IN_MS;
-    private final Aeron.Context aeronContext = new Aeron.Context();
-    private int sessionBufferSize = DEFAULT_SESSION_BUFFER_SIZE;
-    private int inboundMaxClaimAttempts =
-        getInteger(INBOUND_MAX_CLAIM_ATTEMPTS_PROPERTY, DEFAULT_INBOUND_MAX_CLAIM_ATTEMPTS);
-    private int outboundMaxClaimAttempts =
-        getInteger(OUTBOUND_MAX_CLAIM_ATTEMPTS_PROPERTY, DEFAULT_OUTBOUND_MAX_CLAIM_ATTEMPTS);
-    private int defaultHeartbeatIntervalInS = DEFAULT_HEARTBEAT_INTERVAL_IN_S;
-    private long histogramPollPeriodInMs =
-        Long.getLong(HISTOGRAM_POLL_PERIOD_IN_MS_PROPERTY, DEFAULT_HISTOGRAM_POLL_PERIOD_IN_MS);
+    private long reasonableTransmissionTimeInMs;
+    private boolean printAeronStreamIdentifiers;
+    private EpochNanoClock epochNanoClock;
+    private ErrorHandlerFactory errorHandlerFactory;
+    private MonitoringAgentFactory monitoringAgentFactory;
+    private IdleStrategy monitoringThreadIdleStrategy;
+    private long sendingTimeWindowInMs;
+    private SessionIdStrategy sessionIdStrategy;
+    private MessageValidationStrategy messageValidationStrategy;
+    private SessionCustomisationStrategy sessionCustomisationStrategy;
+    private int monitoringBuffersLength;
+    private String monitoringFile;
+    private long replyTimeoutInMs;
+    private final Aeron.Context aeronContext;
+    private int sessionBufferSize;
+    private int inboundMaxClaimAttempts;
+    private int outboundMaxClaimAttempts;
+    private int defaultHeartbeatIntervalInS;
+    private long histogramPollPeriodInMs;
     private String histogramLoggingFile = null;
     private HistogramHandler histogramHandler;
-    private String agentNamePrefix = DEFAULT_NAME_PREFIX;
-    private int inboundLibraryStream = DEFAULT_INBOUND_LIBRARY_STREAM;
-    private int outboundLibraryStream = DEFAULT_OUTBOUND_LIBRARY_STREAM;
-    private boolean validateCompIdsOnEveryMessage = true;
-    private boolean validateTimeStrictly = true;
-    private EpochFractionFormat sessionEpochFractionFormat = EpochFractionFormat.MILLISECONDS;
-    private long maxFixPKeepaliveTimeoutInMs = DEFAULT_MAX_FIXP_KEEPALIVE_TIMEOUT_IN_MS;
-    private long minFixPKeepaliveTimeoutInMs = DEFAULT_MIN_FIXP_KEEPALIVE_TIMEOUT_IN_MS;
-    private long acceptorFixPKeepaliveTimeoutInMs = DEFAULT_ACCEPTOR_FIXP_KEEPALIVE_TIMEOUT_IN_MS;
-    private long noEstablishFixPTimeoutInMs = EngineConfiguration.DEFAULT_NO_LOGON_DISCONNECT_TIMEOUT_IN_MS;
-    private ResendRequestController resendRequestController = DEFAULT_RESEND_REQUEST_CONTROLLER;
-    private int forcedHeartbeatIntervalInS = NO_FORCED_HEARTBEAT_INTERVAL;
-    private boolean disableHeartbeatRepliesToTestRequests = false;
-    private long gatewayId = Long.getLong(GATEWAY_ID_PROPERTY, 0);
+    private String agentNamePrefix;
+    private int inboundLibraryStream;
+    private int outboundLibraryStream;
+    private boolean validateCompIdsOnEveryMessage;
+    private boolean validateTimeStrictly;
+    private EpochFractionFormat sessionEpochFractionFormat;
+    private long maxFixPKeepaliveTimeoutInMs;
+    private long minFixPKeepaliveTimeoutInMs;
+    private long acceptorFixPKeepaliveTimeoutInMs;
+    private long noEstablishFixPTimeoutInMs;
+    private ResendRequestController resendRequestController;
+    private int forcedHeartbeatIntervalInS;
+    private boolean disableHeartbeatRepliesToTestRequests;
+    private long gatewayId;
 
-    private final AtomicBoolean isConcluded = new AtomicBoolean(false);
+    private final AtomicBoolean isConcluded;
+    protected final Properties properties;
+
+    /**
+     * Construct a CommonConfiguration using default values and loading from system properties.
+     */
+    public CommonConfiguration()
+    {
+        this(System.getProperties());
+    }
+
+    /**
+     * Construct a CommonConfiguration using default values loaded from the supplied properties.
+     *
+     * @param properties to load the configuration from.
+     */
+    public CommonConfiguration(final Properties properties)
+    {
+        this.reasonableTransmissionTimeInMs = DEFAULT_REASONABLE_TRANSMISSION_TIME_IN_MS;
+        this.printAeronStreamIdentifiers = SystemUtil.getBoolean(
+            properties, DEBUG_PRINT_AERON_STREAM_IDENTIFIERS_PROPERTY);
+        this.epochNanoClock = new OffsetEpochNanoClock();
+        this.errorHandlerFactory = ErrorHandlerFactory.saveDistinctErrors();
+        this.monitoringAgentFactory = MonitoringAgentFactory.printDistinctErrors();
+        this.monitoringThreadIdleStrategy = backoffIdleStrategy(properties);
+        this.sendingTimeWindowInMs = DEFAULT_SENDING_TIME_WINDOW;
+        this.sessionIdStrategy = SessionIdStrategy.senderAndTarget();
+        this.messageValidationStrategy = MessageValidationStrategy.none();
+        this.sessionCustomisationStrategy = SessionCustomisationStrategy.none();
+        this.monitoringBuffersLength = getInteger(
+            properties, MONITORING_BUFFERS_LENGTH_PROPERTY, DEFAULT_MONITORING_BUFFER_LENGTH);
+        this.monitoringFile = null;
+        this.replyTimeoutInMs = DEFAULT_REPLY_TIMEOUT_IN_MS;
+        this.aeronContext = new Aeron.Context(properties);
+        this.sessionBufferSize = DEFAULT_SESSION_BUFFER_SIZE;
+
+        final int backoffSpins = getInteger(properties, "fix.core.spins", 100);
+        final int backoffYields = getInteger(properties, "fix.core.yields", 100);
+        final int defaultMaxClaimAttempts = backoffSpins + backoffYields + 1000;
+        this.inboundMaxClaimAttempts =
+            getInteger(properties, INBOUND_MAX_CLAIM_ATTEMPTS_PROPERTY, defaultMaxClaimAttempts);
+        this.outboundMaxClaimAttempts =
+            getInteger(properties, OUTBOUND_MAX_CLAIM_ATTEMPTS_PROPERTY, defaultMaxClaimAttempts);
+
+        this.defaultHeartbeatIntervalInS = DEFAULT_HEARTBEAT_INTERVAL_IN_S;
+        this.histogramPollPeriodInMs =
+            SystemUtil.getLong(properties, HISTOGRAM_POLL_PERIOD_IN_MS_PROPERTY, DEFAULT_HISTOGRAM_POLL_PERIOD_IN_MS);
+        this.histogramLoggingFile = null;
+        this.agentNamePrefix = DEFAULT_NAME_PREFIX;
+        this.inboundLibraryStream = DEFAULT_INBOUND_LIBRARY_STREAM;
+        this.outboundLibraryStream = DEFAULT_OUTBOUND_LIBRARY_STREAM;
+        this.validateCompIdsOnEveryMessage = true;
+        this.validateTimeStrictly = true;
+        this.sessionEpochFractionFormat = EpochFractionFormat.MILLISECONDS;
+        this.maxFixPKeepaliveTimeoutInMs = DEFAULT_MAX_FIXP_KEEPALIVE_TIMEOUT_IN_MS;
+        this.minFixPKeepaliveTimeoutInMs = DEFAULT_MIN_FIXP_KEEPALIVE_TIMEOUT_IN_MS;
+        this.acceptorFixPKeepaliveTimeoutInMs = DEFAULT_ACCEPTOR_FIXP_KEEPALIVE_TIMEOUT_IN_MS;
+        this.noEstablishFixPTimeoutInMs = EngineConfiguration.DEFAULT_NO_LOGON_DISCONNECT_TIMEOUT_IN_MS;
+        this.resendRequestController = DEFAULT_RESEND_REQUEST_CONTROLLER;
+        this.forcedHeartbeatIntervalInS = NO_FORCED_HEARTBEAT_INTERVAL;
+        this.disableHeartbeatRepliesToTestRequests = false;
+        this.gatewayId = SystemUtil.getLong(properties, GATEWAY_ID_PROPERTY, 0);
+
+        this.isConcluded = new AtomicBoolean(false);
+        this.properties = properties;
+    }
 
     // ------------------------
     // BEGIN SETTERS
@@ -1046,13 +1092,13 @@ public class CommonConfiguration
         {
             if (monitoringFile() == null)
             {
-                monitoringFile(getProperty(
+                monitoringFile(properties.getProperty(
                     MONITORING_FILE_PROPERTY, String.format(DEFAULT_MONITORING_FILE, fixSuffix)));
             }
 
             if (histogramLoggingFile() == null)
             {
-                histogramLoggingFile(getProperty(
+                histogramLoggingFile(properties.getProperty(
                     HISTOGRAM_LOGGING_FILE_PROPERTY, String.format(DEFAULT_HISTOGRAM_LOGGING_FILE, fixSuffix)));
             }
         }
@@ -1089,9 +1135,22 @@ public class CommonConfiguration
         return IoUtil.tmpDirName();
     }
 
+    public Supplier<IdleStrategy> backoffIdleStrategySupplier()
+    {
+        return () -> backoffIdleStrategy(properties);
+    }
+
     public static IdleStrategy backoffIdleStrategy()
     {
-        return new BackoffIdleStrategy(BACKOFF_SPINS, BACKOFF_YIELDS, 1, 1 << 20);
+        return backoffIdleStrategy(System.getProperties());
+    }
+
+    public static IdleStrategy backoffIdleStrategy(final Properties properties)
+    {
+        final int backoffSpins = getInteger(properties, "fix.core.spins", 100);
+        final int backoffYields = getInteger(properties, "fix.core.yields", 100);
+
+        return new BackoffIdleStrategy(backoffSpins, backoffYields, 1, 1 << 20);
     }
 
     public EpochNanoClock epochNanoClock()

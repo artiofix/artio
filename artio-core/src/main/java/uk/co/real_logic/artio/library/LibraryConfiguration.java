@@ -36,6 +36,7 @@ import uk.co.real_logic.artio.validation.MessageValidationStrategy;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Properties;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -81,21 +82,49 @@ public final class LibraryConfiguration extends CommonConfiguration
 
     public static final SessionProxyFactory DEFAULT_SESSION_PROXY_FACTORY = DirectSessionProxy::new;
 
-    private int libraryId = ENGINE_LIBRARY_ID;
-
+    private int libraryId;
     private SessionAcquireHandler sessionAcquireHandler;
-    private IdleStrategy libraryIdleStrategy = backoffIdleStrategy();
-    private SessionExistsHandler sessionExistsHandler = DEFAULT_SESSION_EXISTS_HANDLER;
-    private GatewayErrorHandler gatewayErrorHandler = DEFAULT_GATEWAY_ERROR_HANDLER;
-    private List<String> libraryAeronChannels = new ArrayList<>();
-    private LibraryConnectHandler libraryConnectHandler = DEFAULT_LIBRARY_CONNECT_HANDLER;
-    private LibraryScheduler scheduler = new DefaultLibraryScheduler();
-    private String libraryName = "";
-    private SessionProxyFactory sessionProxyFactory = DEFAULT_SESSION_PROXY_FACTORY;
+    private IdleStrategy libraryIdleStrategy;
+    private SessionExistsHandler sessionExistsHandler;
+    private GatewayErrorHandler gatewayErrorHandler;
+    private List<String> libraryAeronChannels;
+    private LibraryConnectHandler libraryConnectHandler;
+    private LibraryScheduler scheduler;
+    private String libraryName;
+    private SessionProxyFactory sessionProxyFactory;
     private FixPConnectionExistsHandler fixPConnectionExistsHandler;
     private FixPConnectionAcquiredHandler fixPConnectionAcquiredHandler;
     private LibraryReproductionConfiguration reproductionConfiguration;
-    private long libraryCycleThresholdNs = DEFAULT_CYCLE_THRESHOLD_NS;
+    private long libraryCycleThresholdNs;
+
+    /**
+     * Construct a LibraryConfiguration using default values and loading from system properties.
+     */
+    public LibraryConfiguration()
+    {
+        this(System.getProperties());
+    }
+
+    /**
+     * Construct a LibraryConfiguration using default values loaded from the supplied properties.
+     *
+     * @param properties to load the configuration from.
+     */
+    public LibraryConfiguration(final Properties properties)
+    {
+        super(properties);
+
+        this.libraryId = ENGINE_LIBRARY_ID;
+        this.libraryIdleStrategy = backoffIdleStrategy(properties);
+        this.sessionExistsHandler = DEFAULT_SESSION_EXISTS_HANDLER;
+        this.gatewayErrorHandler = DEFAULT_GATEWAY_ERROR_HANDLER;
+        this.libraryAeronChannels = new ArrayList<>();
+        this.libraryConnectHandler = DEFAULT_LIBRARY_CONNECT_HANDLER;
+        this.scheduler = new DefaultLibraryScheduler();
+        this.libraryName = "";
+        this.sessionProxyFactory = DEFAULT_SESSION_PROXY_FACTORY;
+        this.libraryCycleThresholdNs = DEFAULT_CYCLE_THRESHOLD_NS;
+    }
 
     /**
      * When a new FIX session connects to the gateway you register a callback handler to find
@@ -698,7 +727,7 @@ public final class LibraryConfiguration extends CommonConfiguration
             aeronContext().clientName("fix-library-" + gatewayId() + "-" + libraryId);
         }
 
-        if (CommonContext.shouldPrintConfigurationOnStart())
+        if (CommonContext.shouldPrintConfigurationOnStart(properties))
         {
             System.out.println(this);
         }

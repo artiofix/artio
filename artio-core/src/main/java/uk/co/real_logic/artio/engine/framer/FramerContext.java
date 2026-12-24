@@ -20,7 +20,6 @@ import org.agrona.ErrorHandler;
 import org.agrona.LangUtil;
 import org.agrona.concurrent.*;
 import org.agrona.concurrent.status.ReadablePosition;
-import uk.co.real_logic.artio.CommonConfiguration;
 import uk.co.real_logic.artio.FixCounters;
 import uk.co.real_logic.artio.Reply;
 import uk.co.real_logic.artio.StreamInformation;
@@ -291,7 +290,7 @@ public class FramerContext
 
     public void startClose()
     {
-        final IdleStrategy idleStrategy = CommonConfiguration.backoffIdleStrategy();
+        final IdleStrategy idleStrategy = configuration.backoffIdleStrategySupplier().get();
         final DisconnectAllCommand command = new DisconnectAllCommand();
         while (!adminCommands.offer(command))
         {

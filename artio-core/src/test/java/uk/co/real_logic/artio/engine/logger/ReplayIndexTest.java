@@ -63,7 +63,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
-import static uk.co.real_logic.artio.CommonConfiguration.DEFAULT_INBOUND_MAX_CLAIM_ATTEMPTS;
 import static uk.co.real_logic.artio.LogTag.REPLAY;
 import static uk.co.real_logic.artio.TestFixtures.aeronArchiveContext;
 import static uk.co.real_logic.artio.TestFixtures.cleanupMediaDriver;
@@ -594,7 +593,7 @@ public class ReplayIndexTest extends AbstractLogTest
             mock(AtomicCounter.class),
             new YieldingIdleStrategy(),
             new OffsetEpochNanoClock(),
-            DEFAULT_INBOUND_MAX_CLAIM_ATTEMPTS);
+            1200);
     }
 
     private long indexExampleMessage()
