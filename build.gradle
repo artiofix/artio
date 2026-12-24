@@ -112,6 +112,7 @@ allprojects {
                 includeModule("io.aeron", "aeron-cluster")
                 includeModule("io.aeron", "aeron-samples")
                 includeModule("io.aeron", "aeron-test-support")
+                includeModule("org.agrona", "agrona")
             }
         }
     }
