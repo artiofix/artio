@@ -89,6 +89,7 @@ class FixSenderEndPoint extends SenderEndPoint
 
     private long sessionId;
     private long sendingTimeoutTimeInMs;
+    private long timeInMs;
 
     private FixThrottleRejectBuilder throttleRejectBuilder;
     private FixDictionary fixDictionary;
@@ -134,6 +135,7 @@ class FixSenderEndPoint extends SenderEndPoint
         this.messageTimingHandler = messageTimingHandler;
         this.receiverEndPoint = receiverEndPoint;
         this.formatters = formatters;
+        this.timeInMs = timeInMs;
         sendingTimeoutTimeInMs = timeInMs + slowConsumerTimeoutInMs;
     }
 
@@ -403,7 +405,7 @@ class FixSenderEndPoint extends SenderEndPoint
         reattemptState.usage = bufferUsage;
         if (currentStream)
         {
-            if (bufferUsage > maxBytesInBuffer)
+            if (bufferUsage - reattemptState.enqueuedDuringReplay > maxBytesInBuffer)
             {
                 if (IS_SLOW_CONSUMER_LOG_TAG_ENABLED)
                 {
@@ -418,6 +420,10 @@ class FixSenderEndPoint extends SenderEndPoint
             }
 
             bytesInBuffer.setOrdered(bufferUsage);
+        }
+        else if (!replay)
+        {
+            reattemptState.enqueuedDuringReplay = bufferUsage;
         }
         return reattemptState;
     }
@@ -467,6 +473,7 @@ class FixSenderEndPoint extends SenderEndPoint
                     final int bodyOffset = bodyLengthOffset + SIZE_OF_INT;
                     final int written = writeBuffer(buffer, bodyOffset, bodyLength, sequenceNumber, replay);
                     final int totalWritten = written + reattemptBytesWritten;
+                    updateSendingTimeoutTimeInMs(timeInMs, written);
                     tryLogBackPressure(sequenceNumber, replay, written);
                     if (totalWritten < bodyLength)
                     {
@@ -659,6 +666,7 @@ class FixSenderEndPoint extends SenderEndPoint
 
     boolean poll(final long timeInMs)
     {
+        this.timeInMs = timeInMs;
         reattempt();
 
         if (isSlowConsumer() && timeInMs > sendingTimeoutTimeInMs)
@@ -706,6 +714,12 @@ class FixSenderEndPoint extends SenderEndPoint
             replaying(false, correlationId);
 
             channel.onReplayComplete(correlationId);
+
+            if (!requiresRetry && !reattempt())
+            {
+                requiresRetry(true);
+                sendSlowStatus(true);
+            }
         }
 
         return CONTINUE;
@@ -805,6 +819,7 @@ class FixSenderEndPoint extends SenderEndPoint
     {
         ExpandableDirectByteBuffer buffer;
         int usage;
+        int enqueuedDuringReplay;
 
         ExpandableDirectByteBuffer buffer()
         {
@@ -825,6 +840,7 @@ class FixSenderEndPoint extends SenderEndPoint
             if (written > 0)
             {
                 usage -= written;
+                enqueuedDuringReplay = Math.max(0, enqueuedDuringReplay - written);
                 buffer.putBytes(0, buffer, written, usage);
                 this.usage = usage;
             }
