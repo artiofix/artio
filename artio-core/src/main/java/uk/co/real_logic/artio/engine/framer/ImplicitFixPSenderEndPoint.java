@@ -81,10 +81,13 @@ class ImplicitFixPSenderEndPoint extends FixPSenderEndPoint
             final int templateId = templateId(directBuffer, headerOffset, templateIdOffset);
 
             final int messageSize = readSofhMessageSize(directBuffer, offset);
+            // retransmission messages can have a sequence buffered up for resend.
+            final int sequenceSize = templateId == retransmissionTemplateId ?
+                readSofhMessageSize(directBuffer, offset + messageSize) : 0;
 
-            if ((retransmitting && !retransmit) || (!retransmitting && retransmit) || reattemptBytesWritten > 0)
+            if (retransmitting != retransmit || reattemptState(retransmit).usage > 0)
             {
-                enqueue(directBuffer, offset, messageSize, retransmit);
+                enqueue(directBuffer, offset, messageSize + sequenceSize, retransmit);
                 return CONTINUE;
             }
 
@@ -93,7 +96,7 @@ class ImplicitFixPSenderEndPoint extends FixPSenderEndPoint
             if (totalWritten < messageSize)
             {
                 this.reattemptBytesWritten = totalWritten;
-                enqueue(directBuffer, offset, messageSize, retransmit);
+                enqueue(directBuffer, offset, messageSize + sequenceSize, retransmit);
             }
             else
             {
@@ -105,10 +108,7 @@ class ImplicitFixPSenderEndPoint extends FixPSenderEndPoint
 
                     processReattemptBuffer(true);
 
-                    // retransmission messages can have a sequence buffered up for resend.
-                    final int secondOffset = offset + messageSize;
-                    final int secondSize = readSofhMessageSize(directBuffer, secondOffset);
-                    enqueue(directBuffer, secondOffset, secondSize, retransmit);
+                    enqueue(directBuffer, offset + messageSize, sequenceSize, retransmit);
                 }
             }
         }
@@ -130,16 +130,20 @@ class ImplicitFixPSenderEndPoint extends FixPSenderEndPoint
             return ABORT;
         }
 
-        if (!processReattemptBuffer(true))
+        if (!processReattemptBuffer(true) || super.onReplayComplete(correlationId) == ABORT)
         {
             return ABORT;
         }
 
         retransmitting = false;
 
-        processReattemptBuffer(false);
+        if (!processReattemptBuffer(false) && !requiresReattempting)
+        {
+            requiresReattempting = true;
+            fixPSenderEndPoints.backPressured(this);
+        }
 
-        return super.onReplayComplete(correlationId);
+        return CONTINUE;
     }
 
     void enqueue(final DirectBuffer srcBuffer, final int srcOffst, final int messageSize, final boolean retransmit)
@@ -160,12 +164,16 @@ class ImplicitFixPSenderEndPoint extends FixPSenderEndPoint
         reattemptState.usage = bufferUsage;
         if (currentStream)
         {
-            if (bufferUsage > maxBytesInBuffer)
+            if (bufferUsage - reattemptState.enqueuedDuringRetransmit > maxBytesInBuffer)
             {
                 removeEndpoint(SLOW_CONSUMER);
             }
 
             bytesInBuffer.setOrdered(bufferUsage);
+        }
+        else if (!retransmit)
+        {
+            reattemptState.enqueuedDuringRetransmit = bufferUsage;
         }
         buffer.putBytes(reattemptOffset, srcBuffer, srcOffst, messageSize);
     }
@@ -200,8 +208,16 @@ class ImplicitFixPSenderEndPoint extends FixPSenderEndPoint
                 }
                 else
                 {
+                    final int templateId = templateId(buffer, offset + SOFH_LENGTH, templateIdOffset);
                     offset += totalWritten;
                     this.reattemptBytesWritten = NO_REATTEMPT;
+
+                    if (templateId == retransmissionTemplateId || offset == reattemptState.retransmitAfter)
+                    {
+                        reattemptState.shuffleWritten(offset);
+                        retransmitting = true;
+                        return processReattemptBuffer(true);
+                    }
                 }
             }
             catch (final IOException e)
@@ -235,7 +251,8 @@ class ImplicitFixPSenderEndPoint extends FixPSenderEndPoint
         // This doesn't send a retransmit FIXP message so we internally trigger that state
         if (correlationId == FORCE_START_REPLAY_CORR_ID)
         {
-            retransmitting = true;
+            normalBuffer.retransmitAfter = normalBuffer.usage;
+            retransmitting = normalBuffer.usage == 0;
         }
     }
 
@@ -243,6 +260,8 @@ class ImplicitFixPSenderEndPoint extends FixPSenderEndPoint
     {
         ExpandableDirectByteBuffer buffer;
         int usage;
+        int enqueuedDuringRetransmit;
+        int retransmitAfter;
 
         ExpandableDirectByteBuffer buffer()
         {
@@ -263,6 +282,8 @@ class ImplicitFixPSenderEndPoint extends FixPSenderEndPoint
             if (written > 0)
             {
                 usage -= written;
+                enqueuedDuringRetransmit = Math.max(0, enqueuedDuringRetransmit - written);
+                retransmitAfter = Math.max(0, retransmitAfter - written);
                 buffer.putBytes(0, buffer, written, usage);
                 this.usage = usage;
             }

@@ -35,6 +35,7 @@ import uk.co.real_logic.artio.messages.ReplayCompleteDecoder;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static io.aeron.Publication.BACK_PRESSURED;
@@ -189,6 +190,39 @@ public class FixSenderEndPointTest
         verifySlowConsumerDisconnect(times(1));
     }
 
+    @Test
+    public void shouldNotDisconnectSlowConsumerWhileMessagesAreWritten()
+    {
+        becomeSlowConsumer();
+
+        channelWillWrite(41);
+        endPoint.poll(DEFAULT_SLOW_CONSUMER_TIMEOUT_IN_MS);
+
+        channelWillWrite(0);
+        endPoint.poll(DEFAULT_SLOW_CONSUMER_TIMEOUT_IN_MS + 1);
+
+        verifySlowConsumerDisconnect(never());
+    }
+
+    @Test
+    public void shouldNotCountMessagesEnqueuedDuringReplayTowardsMaxBytesInBuffer()
+    {
+        startValidReplay();
+
+        channelWillWrite(0);
+        onOutboundMessage(0);
+        onOutboundMessage(0);
+        onOutboundMessage(0);
+        onReplayComplete();
+
+        onOutboundMessage(0);
+        onOutboundMessage(0);
+        verifySlowConsumerDisconnect(never());
+
+        onOutboundMessage(0);
+        verifySlowConsumerDisconnect(times(1));
+    }
+
     private void startValidReplay()
     {
         endPoint.onValidResendRequest(REPLAY_CORRELATION_ID);
@@ -303,6 +337,23 @@ public class FixSenderEndPointTest
         assertDoesNotRequireReattempting();
         assertBytesInBuffer(0);
 
+        verifyNoMoreErrors();
+    }
+
+    @Test
+    public void shouldFinishMessageEnqueuedDuringReplayBeforeNextOne() throws IOException
+    {
+        channelWillWrite(BODY_LENGTH / 3);
+
+        startValidReplay();
+        onOutboundMessage(0, 1);
+        onReplayComplete();
+        poll();
+        onOutboundMessage(0, 2);
+
+        final ArgumentCaptor<Integer> sequenceNumbers = ArgumentCaptor.forClass(Integer.class);
+        verify(tcpChannel, atLeastOnce()).write(any(), sequenceNumbers.capture(), anyBoolean());
+        assertEquals(List.of(1, 1, 1, 2), sequenceNumbers.getAllValues());
         verifyNoMoreErrors();
     }
 
@@ -512,7 +563,12 @@ public class FixSenderEndPointTest
 
     private void onOutboundMessage(final long timeInMs)
     {
-        endPoint.onOutboundMessage(LIBRARY_ID, buffer, MSG_OFFSET, BODY_LENGTH, 0, 0, 0L, timeInMs, 0);
+        onOutboundMessage(timeInMs, 0);
+    }
+
+    private void onOutboundMessage(final long timeInMs, final int sequenceNumber)
+    {
+        endPoint.onOutboundMessage(LIBRARY_ID, buffer, MSG_OFFSET, BODY_LENGTH, sequenceNumber, 0, 0L, timeInMs, 0);
     }
 
     private void onReplayMessage(final long timeInMs)

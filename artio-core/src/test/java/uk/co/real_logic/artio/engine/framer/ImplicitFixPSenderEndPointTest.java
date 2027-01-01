@@ -37,12 +37,14 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
+import static io.aeron.Publication.BACK_PRESSURED;
 import static io.aeron.logbuffer.ControlledFragmentHandler.Action.ABORT;
 import static io.aeron.logbuffer.ControlledFragmentHandler.Action.CONTINUE;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static uk.co.real_logic.artio.fixp.AbstractFixPParser.STANDARD_TEMPLATE_ID_OFFSET;
+import static uk.co.real_logic.artio.fixp.AbstractFixPSequenceExtractor.FORCE_START_REPLAY_CORR_ID;
 import static uk.co.real_logic.artio.fixp.SimpleOpenFramingHeader.SOFH_LENGTH;
 import static uk.co.real_logic.artio.fixp.SimpleOpenFramingHeader.writeBinaryEntryPointSofh;
 import static uk.co.real_logic.artio.messages.DisconnectReason.SLOW_CONSUMER;
@@ -349,6 +351,113 @@ public class ImplicitFixPSenderEndPointTest
         verifyWritten(1);
 
         onSentMessage(6, false);
+    }
+
+    @Test
+    public void shouldReattemptMessagesLeftAfterRetransmitBeforeNextOne() throws IOException
+    {
+        onMessage(3, RETRANSMISSION_ID, CONTINUE, MSG_SIZE, MSG_SIZE, false);
+        onNotSentMessage(5, false);
+
+        onWrite()
+            .then(inv -> checkMessageFullySent(4, inv))
+            .thenReturn(0);
+        assertEquals(CONTINUE, endPoint.onReplayComplete(CORRELATION_ID));
+        verifyWritten(2);
+        verifyRegistered();
+
+        onNotSentMessage(6, false);
+
+        onWrite()
+            .then(inv -> checkMessageFullySent(5, inv))
+            .then(inv -> checkMessageFullySent(6, inv));
+        reattempt();
+        verifyWritten(2);
+
+        onSentMessage(7, false);
+    }
+
+    @Test
+    public void shouldRetransmitAfterBackPressuredRetransmission() throws IOException
+    {
+        onBackpressuredMessage(1, false);
+        verifyRegistered();
+        onMessage(3, RETRANSMISSION_ID, CONTINUE, 0, 0, false);
+        onNotSentMessage(1, true);
+
+        onWrite()
+            .then(inv -> checkBackpressuredResent(1, inv))
+            .then(inv -> checkMessageSent(3, RETRANSMISSION_ID, MSG_SIZE, MSG_SIZE, inv))
+            .then(inv -> checkMessageFullySent(1, inv));
+        reattempt();
+        verifyWritten(3);
+
+        onWrite().then(inv -> checkMessageFullySent(4, inv));
+        assertEquals(CONTINUE, endPoint.onReplayComplete(CORRELATION_ID));
+        verifyWritten(1);
+
+        onSentMessage(5, false);
+    }
+
+    @Test
+    public void shouldFinishBackPressuredMessageBeforeForcedRetransmit() throws IOException
+    {
+        onBackpressuredMessage(1, false);
+        verifyRegistered();
+
+        endPoint.onValidResendRequest(FORCE_START_REPLAY_CORR_ID);
+        onNotSentMessage(2, true);
+        onNotSentMessage(3, false);
+
+        onWrite()
+            .then(inv -> checkBackpressuredResent(1, inv))
+            .then(inv -> checkMessageFullySent(2, inv));
+        reattempt();
+        verifyWritten(2);
+
+        onWrite().then(inv -> checkMessageFullySent(3, inv));
+        assertEquals(CONTINUE, endPoint.onReplayComplete(CORRELATION_ID));
+        verifyWritten(1);
+
+        onSentMessage(4, false);
+    }
+
+    @Test
+    public void shouldRetryBackPressuredReplayComplete() throws IOException
+    {
+        onMessage(3, RETRANSMISSION_ID, CONTINUE, MSG_SIZE, MSG_SIZE, false);
+
+        doReturn(BACK_PRESSURED).when(inboundPublication).tryClaim(anyInt(), any());
+        assertEquals(ABORT, endPoint.onReplayComplete(CORRELATION_ID));
+
+        setup();
+        onWrite().then(inv -> checkMessageFullySent(4, inv));
+        assertEquals(CONTINUE, endPoint.onReplayComplete(CORRELATION_ID));
+        verifyWritten(1);
+
+        onSentMessage(5, false);
+    }
+
+    @Test
+    public void shouldNotCountMessagesEnqueuedDuringRetransmitTowardsMaxBytesInBuffer() throws IOException
+    {
+        onMessage(3, RETRANSMISSION_ID, CONTINUE, MSG_SIZE, MSG_SIZE, false);
+        onNotSentMessage(5, false);
+
+        onWrite().thenReturn(MSG_SIZE / 2);
+        assertEquals(CONTINUE, endPoint.onReplayComplete(CORRELATION_ID));
+        verifyWritten(1);
+
+        onNotSentMessage(6, false);
+        onNotSentMessage(7, false);
+        onNotSentMessage(8, false);
+        onNotSentMessage(9, false);
+        verifyRegistered();
+        verifySlowDisconnect(never());
+
+        onNotSentMessage(10, false);
+        verifySlowDisconnect(times(1));
+        bytesInBuffer.set(0);
     }
 
     private void verifyRegistered()
