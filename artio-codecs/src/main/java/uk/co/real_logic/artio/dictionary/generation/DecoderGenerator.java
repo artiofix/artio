@@ -1869,7 +1869,7 @@ class DecoderGenerator extends Generator
             "                    invalidTagId = tag;\n" +
             "                    rejectReason = " + INVALID_TAG_NUMBER + ";\n" +
             "                }\n" +
-            emptyTagValidation() +
+            emptyTagValidation(aggregate) +
             headerValidation(isHeader) +
             (isGroup ? "" :
             "                if (!alreadyVisitedFields.add(tag))\n" +
@@ -1884,11 +1884,20 @@ class DecoderGenerator extends Generator
             "            {\n";
     }
 
-    private String emptyTagValidation()
+    private String emptyTagValidation(final Aggregate aggregate)
     {
+        // A data field's value is delimited by its length field rather than by the next SOH, so it can start with SOH
+        final String isNotNonEmptyDataField = aggregate
+            .allFieldsIncludingComponents()
+            .map((entry) -> (Field)entry.element())
+            .filter((field) -> field.type().isDataBased())
+            .map((field) -> isNotNonEmptyDataField(aggregate, field))
+            .collect(joining());
+
         if (allowEmptyTags)
         {
-            return "                else if (valueLength == 0 && position < (endOfField + 1))\n" +
+            return "                else if (valueLength == 0" + isNotNonEmptyDataField +
+                   " && position < (endOfField + 1))\n" +
                    "                {\n" +
                    "                    position = endOfField + 1;\n" +
                    "                    continue;\n" +
@@ -1896,12 +1905,33 @@ class DecoderGenerator extends Generator
         }
         else
         {
-            return "                else if (valueLength == 0)\n" +
+            return "                else if (valueLength == 0" + isNotNonEmptyDataField + ")\n" +
                    "                {\n" +
                    "                    invalidTagId = tag;\n" +
                    "                    rejectReason = " + TAG_SPECIFIED_WITHOUT_A_VALUE + ";\n" +
                    "                }\n";
         }
+    }
+
+    // Only trust the length field if it was decoded in this message: a missing optional length field is detected by
+    // its has flag, since reset doesn't clear its value, whilst a missing required one is reset to MISSING_INT.
+    private String isNotNonEmptyDataField(final Aggregate aggregate, final Field dataField)
+    {
+        final String lengthFieldName = dataField.associatedLengthField().name();
+        return aggregate
+            .allFieldsIncludingComponents()
+            .filter((entry) -> entry.name().equals(lengthFieldName))
+            .findFirst()
+            .map((lengthEntry) ->
+            {
+                final String propertyName = formatPropertyName(lengthFieldName);
+                return String.format(
+                    " && !(tag == Constants.%s && %s%s > 0)",
+                    constantName(dataField.name()),
+                    lengthEntry.required() ? "" : "has" + lengthEntry.name() + " && ",
+                    flyweightsEnabled ? "this." + propertyName + "()" : propertyName);
+            })
+            .orElse("");
     }
 
     private String decodeTrailerOrReturn(final boolean hasCommonCompounds, final int indent)
