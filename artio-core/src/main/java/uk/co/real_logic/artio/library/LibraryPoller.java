@@ -114,6 +114,8 @@ final class LibraryPoller implements LibraryEndPointHandler, ProtocolHandler, Au
     private final Long2ObjectHashMap<WeakReference<SessionWriter>> sessionIdToFollowerSessionWriter =
         new Long2ObjectHashMap<>(0, Hashing.DEFAULT_LOAD_FACTOR);
     private final Long2ObjectHashMap<SessionSubscriber> connectionIdToSession = new Long2ObjectHashMap<>();
+    // Offline sessions all have NO_CONNECTION_ID, so they can't be keyed by connection id
+    private final Long2ObjectHashMap<SessionSubscriber> sessionIdToOfflineSession = new Long2ObjectHashMap<>();
     private InternalFixPConnection[] fixPConnections = EMPTY_FIXP_CONNECTIONS;
     private final List<InternalFixPConnection> unmodifiableFixPConnections =
         new UnmodifiableWrapper<>(() -> fixPConnections);
@@ -401,6 +403,7 @@ final class LibraryPoller implements LibraryEndPointHandler, ProtocolHandler, Au
     void disableSession(final InternalSession session)
     {
         sessions = ArrayUtil.remove(sessions, session);
+        sessionIdToOfflineSession.remove(session.id());
         session.disable();
         cacheSession(session);
     }
@@ -1261,7 +1264,9 @@ final class LibraryPoller implements LibraryEndPointHandler, ProtocolHandler, Au
 
             onApplicationHeartbeat(libraryId, FixMessageDecoder.TEMPLATE_ID, timestampInNs);
 
-            final SessionSubscriber subscriber = connectionIdToSession.get(connectionId);
+            // Received messages can be replayed to an offline session
+            final SessionSubscriber subscriber = connectionId == NO_CONNECTION_ID ?
+                sessionIdToOfflineSession.get(sessionId) : connectionIdToSession.get(connectionId);
             if (subscriber != null)
             {
                 return subscriber.onMessage(
@@ -1328,6 +1333,7 @@ final class LibraryPoller implements LibraryEndPointHandler, ProtocolHandler, Au
 
                 if (isEngineOwned)
                 {
+                    sessionIdToOfflineSession.remove(session.id());
                     session.close();
                     sessions = ArrayUtil.remove(sessions, session);
                     cacheSession(session);
@@ -1848,7 +1854,7 @@ final class LibraryPoller implements LibraryEndPointHandler, ProtocolHandler, Au
             disconnectedSessionIds.add(disconnectedSessions.sessionId());
         }
 
-        for (int i = 0, size = sessions.length; i < size; i++)
+        for (int i = 0, size = sessions.length; i < size;)
         {
             final InternalSession session = sessions[i];
             final long sessionId = session.id();
@@ -1856,7 +1862,9 @@ final class LibraryPoller implements LibraryEndPointHandler, ProtocolHandler, Au
             final boolean disconnectedSession = disconnectedSessionIds.remove(sessionId);
             if (acquiredSession || disconnectedSession)
             {
-                final SessionSubscriber subscriber = connectionIdToSession.remove(session.connectionId());
+                final SessionSubscriber offlineSubscriber = sessionIdToOfflineSession.remove(sessionId);
+                final SessionSubscriber subscriber = session.connectionId() == NO_CONNECTION_ID ?
+                    offlineSubscriber : connectionIdToSession.remove(session.connectionId());
                 if (subscriber != null)
                 {
                     if (acquiredSession)
@@ -1976,6 +1984,12 @@ final class LibraryPoller implements LibraryEndPointHandler, ProtocolHandler, Au
                 {
                     return Pressure.apply(session.tryResetSequenceNumbers());
                 }
+            }
+
+            final SessionSubscriber offlineSubscriber = sessionIdToOfflineSession.get(sessionId);
+            if (offlineSubscriber != null)
+            {
+                return Pressure.apply(offlineSubscriber.session().tryResetSequenceNumbers());
             }
         }
 
@@ -2261,7 +2275,14 @@ final class LibraryPoller implements LibraryEndPointHandler, ProtocolHandler, Au
         subscriber.reply(reply);
         subscriber.handler(configuration.sessionAcquireHandler().onSessionAcquired(session, sessionAcquiredInfo));
 
-        connectionIdToSession.put(connectionId, subscriber);
+        if (connectionId == NO_CONNECTION_ID)
+        {
+            sessionIdToOfflineSession.put(session.id(), subscriber);
+        }
+        else
+        {
+            connectionIdToSession.put(connectionId, subscriber);
+        }
     }
 
     private InternalSession newInitiatorSession(
@@ -2454,6 +2475,7 @@ final class LibraryPoller implements LibraryEndPointHandler, ProtocolHandler, Au
             }
 
             connectionIdToSession.values().forEach(subscriber -> subscriber.session().disable());
+            sessionIdToOfflineSession.values().forEach(subscriber -> subscriber.session().disable());
             state = CLOSED;
         }
     }
