@@ -71,6 +71,7 @@ public class FakeHandler
     private boolean hasTimedOut = false;
     private int timedOutLibraryId;
     private Session timedOutSession;
+    private final List<Session> timedOutSessions = new ArrayList<>();
     private boolean spamLogonMessages = false;
     private BiConsumer<Session, DisconnectReason> onDisconnectCallback;
     private BiConsumer<Session, FixMessage> onMessageCallback;
@@ -157,6 +158,7 @@ public class FakeHandler
         hasTimedOut = true;
         timedOutLibraryId = libraryId;
         timedOutSession = session;
+        timedOutSessions.add(session);
     }
 
     public boolean hasTimedOut()
@@ -174,11 +176,17 @@ public class FakeHandler
         return timedOutSession;
     }
 
+    public List<Session> timedOutSessions()
+    {
+        return timedOutSessions;
+    }
+
     public void resetTimedOut()
     {
         hasTimedOut = false;
         timedOutLibraryId = ENGINE_LIBRARY_ID;
         timedOutSession = null;
+        timedOutSessions.clear();
     }
 
     @Override

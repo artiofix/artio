@@ -22,16 +22,23 @@ import org.junit.jupiter.api.Timeout;
 import uk.co.real_logic.artio.Reply;
 import uk.co.real_logic.artio.engine.framer.LibraryInfo;
 import uk.co.real_logic.artio.library.FixLibrary;
+import uk.co.real_logic.artio.messages.ReplayMessagesStatus;
 import uk.co.real_logic.artio.messages.SessionReplyStatus;
 import uk.co.real_logic.artio.messages.SessionState;
 import uk.co.real_logic.artio.session.Session;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.sameInstance;
 import static org.junit.jupiter.api.Assertions.*;
 import static uk.co.real_logic.artio.Timing.assertEventuallyTrue;
 import static uk.co.real_logic.artio.Timing.withTimeout;
@@ -136,5 +143,94 @@ public class OfflineSystemTest extends AbstractGatewayToGatewaySystemTest
             completeFailedSession(failedReply);
             assertThat(failedReply.error().getMessage(), containsString("DUPLICATE"));
         }
+    }
+
+    @Test
+    @Timeout(TEST_TIMEOUT_IN_MS)
+    public void shouldDisableEveryConnectedSessionTakenBackAfterALibraryTimeout()
+    {
+        connectSecondSession();
+        final Session session1 = acquireSession(INITIATOR_ID);
+        final Session session2 = acquireSession(INITIATOR_ID2);
+
+        timeoutAndReconnectAcceptingLibrary();
+        awaitDisabled(session1, session2);
+
+        assertThat(acceptingHandler.timedOutSessions(), containsInAnyOrder(session1, session2));
+        assertThat(acceptingLibrary.sessions(), hasSize(0));
+    }
+
+    @Test
+    @Timeout(TEST_TIMEOUT_IN_MS)
+    public void shouldNotifyTimeoutForEveryOfflineSessionDisabledByALibraryTimeout()
+    {
+        final Session initiatingSession2 = connectSecondSession();
+        logoutInitiatingSessions(initiatingSession2);
+
+        final Session offlineSession1 = acquireSession(INITIATOR_ID);
+        final Session offlineSession2 = acquireSession(INITIATOR_ID2);
+        assertEquals(SessionState.DISCONNECTED, offlineSession1.state());
+        assertEquals(SessionState.DISCONNECTED, offlineSession2.state());
+
+        timeoutAndReconnectAcceptingLibrary();
+        awaitDisabled(offlineSession1, offlineSession2);
+
+        assertThat(acceptingHandler.timedOutSessions(), containsInAnyOrder(offlineSession1, offlineSession2));
+        assertThat(acceptingLibrary.sessions(), hasSize(0));
+    }
+
+    @Test
+    @Timeout(TEST_TIMEOUT_IN_MS)
+    public void shouldReplayReceivedMessagesToTheirOwnOfflineSession()
+    {
+        final Session initiatingSession2 = connectSecondSession();
+        logoutInitiatingSessions(initiatingSession2);
+
+        final Session offlineSession1 = acquireSession(INITIATOR_ID);
+        acquireSession(INITIATOR_ID2);
+
+        final List<Session> replayedSessions = new ArrayList<>();
+        acceptingHandler.onMessageCallback((session, message) -> replayedSessions.add(session));
+
+        final Reply<ReplayMessagesStatus> reply = offlineSession1.replayReceivedMessages(
+            1, 0, 2, 0, 5_000L);
+        testSystem.awaitCompletedReplies(reply);
+        assertEquals(ReplayMessagesStatus.OK, reply.resultIfPresent());
+
+        assertThat(replayedSessions, not(empty()));
+        assertThat(replayedSessions, everyItem(sameInstance(offlineSession1)));
+    }
+
+    private Session connectSecondSession()
+    {
+        return completeConnectSessions(initiate(initiatingLibrary, port, INITIATOR_ID2, ACCEPTOR_ID));
+    }
+
+    private void logoutInitiatingSessions(final Session initiatingSession2)
+    {
+        logoutInitiatingSession();
+        logoutSession(testSystem, initiatingSession2);
+        assertSessionDisconnected(initiatingSession);
+        assertSessionDisconnected(initiatingSession2);
+    }
+
+    private Session acquireSession(final String initiatorId)
+    {
+        final long sessionId = acceptingHandler.awaitSessionIdFor(
+            initiatorId, ACCEPTOR_ID, testSystem::poll, 1000);
+        return SystemTestUtil.acquireSession(acceptingHandler, acceptingLibrary, sessionId, testSystem);
+    }
+
+    private void timeoutAndReconnectAcceptingLibrary()
+    {
+        testSystem.remove(acceptingLibrary);
+        awaitLibraryDisconnect(acceptingEngine, testSystem);
+        testSystem.add(acceptingLibrary);
+    }
+
+    private void awaitDisabled(final Session session1, final Session session2)
+    {
+        testSystem.await("Sessions weren't both disabled", () ->
+            session1.state() == SessionState.DISABLED && session2.state() == SessionState.DISABLED);
     }
 }
